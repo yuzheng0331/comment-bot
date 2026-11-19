@@ -3,10 +3,10 @@
  * 打开豆包网页版，把口令丢给它，等生成结束，把回复正文按行写出来。
  *
  * 用法：
- *   node src/gen-doubao.js --probe                        先看页面结构
- *   node src/gen-doubao.js --prompt out/prompt.txt --out out/doubao.txt
+ *   node src/gen-doubao.js --probe --cdp http://127.0.0.1:9222    先看页面结构
+ *   node src/gen-doubao.js --cdp http://127.0.0.1:9222 --prompt out/prompt.txt --out out/doubao.txt
  *
- * 前提：Chrome 以 --remote-debugging-port=9222 启动，且这个 profile 里已登录豆包。
+ * 前提：Chrome 以 --remote-debugging-port=<端口> 启动，且这个 profile 里已登录豆包。--cdp 默认 http://127.0.0.1:9222。
  */
 const fs = require("fs");
 const path = require("path");
@@ -24,16 +24,15 @@ function arg(name, def = null) {
 const PROBE = !!arg("--probe");
 const PROMPT_FILE = arg("--prompt");
 const OUT_FILE = arg("--out", path.join(ROOT, "out", "doubao.txt"));
+const CDP = arg("--cdp", "http://127.0.0.1:9222");
 const SETTLE_MS = Number(arg("--settle-sec", 4)) * 1000;
 const MAX_MS = Number(arg("--max-sec", 180)) * 1000;
 
 const INPUT = ["textarea", "div[contenteditable='true']", "[contenteditable='plaintext-only']"];
-const REPLY = [
-  "[class*='flow-markdown-body']",
-  "[class*='markdown-body']",
-  "[class*='message-content']",
-  "[class*='chat-message']",
-];
+// 探测确认（2026-11-20，真实豆包网页版）：AI 回复的叶子容器类名是
+// container-xxxxx（CSS module 哈希后缀），嵌在 receiveMessage-xxxxx 消息行里；
+// 取最后一个匹配元素即最新一条回复、且不含时间戳/追问建议文本。
+const REPLY = ["[class*='receiveMessage'] [class*='container-']"];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -46,7 +45,7 @@ async function firstMatching(page, sels) {
 }
 
 (async () => {
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:9222");
+  const browser = await chromium.connectOverCDP(CDP);
   const ctx = browser.contexts()[0];
   const page = await ctx.newPage();
   page.setDefaultTimeout(20000);
