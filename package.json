@@ -1,0 +1,15 @@
+{
+  "name": "comment-bot",
+  "private": true,
+  "version": "0.1.0",
+  "type": "commonjs",
+  "description": "电脑端：连接本机 Chrome，按 cadence 发布评论文本",
+  "scripts": {
+    "probe": "node src/send.js --probe",
+    "dry": "node src/send.js --dry-run",
+    "send": "node src/send.js --send"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

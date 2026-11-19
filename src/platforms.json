@@ -1,0 +1,36 @@
+{
+  "douyin": {
+    "commentBox": [
+      ".public-DraftEditor-content",
+      "div[class*='DraftEditor'] [contenteditable='true']",
+      "div[class*='comment-input'] [contenteditable='true']"
+    ],
+    "submitButton": [
+      "[class*='commentInput-right-ct'] span[class]:last-of-type",
+      "button:has-text('发送')",
+      "div[role='button']:has-text('发送')"
+    ],
+    "commentItem": [
+      "[data-e2e='comment-item']",
+      "div[class*='comment-item']"
+    ],
+    "commentIcon": [
+      "[data-e2e='feed-comment-icon']",
+      "[data-e2e='video-comment']"
+    ]
+  },
+  "xhs": {
+    "commentBox": [
+      "div[contenteditable='true']",
+      "textarea"
+    ],
+    "submitButton": [
+      "button:has-text('发送')",
+      "button:has-text('评论')"
+    ],
+    "commentItem": [
+      "div[class*='comment-item']"
+    ],
+    "commentIcon": []
+  }
+}
