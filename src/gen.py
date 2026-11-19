@@ -95,12 +95,55 @@ def dedup(items: list[str], threshold: float, limit: int) -> tuple[list[str], in
     return kept, dropped
 
 
+def length_bucket(s: str) -> str:
+    n = len(re.sub(r"[\s，。！？、,.!?~]", "", s))
+    if n <= 10:
+        return "短"
+    if n <= 20:
+        return "中"
+    return "长"
+
+
+def apply_mix(pool: list[str], count: int, mix: str) -> tuple[list[str], dict[str, int]]:
+    """按 短:中:长 配比从 pool（已去重）取 count 条，某档不够用其它档补。"""
+    w_short, w_mid, w_long = (int(x) for x in mix.split(":"))
+    total_w = w_short + w_mid + w_long
+    t_short = round(count * w_short / total_w)
+    t_mid = round(count * w_mid / total_w)
+    t_long = max(0, count - t_short - t_mid)
+    targets = {"短": t_short, "中": t_mid, "长": t_long}
+
+    tags = [length_bucket(s) for s in pool]
+    taken = [False] * len(pool)
+    got = {"短": 0, "中": 0, "长": 0}
+    for i, tag in enumerate(tags):
+        if got[tag] < targets[tag]:
+            taken[i] = True
+            got[tag] += 1
+
+    need = count - sum(got.values())
+    for i in range(len(pool)):
+        if need <= 0:
+            break
+        if not taken[i]:
+            taken[i] = True
+            got[tags[i]] += 1
+            need -= 1
+
+    selected = [s for i, s in enumerate(pool) if taken[i]]
+    dist = {"短": 0, "中": 0, "长": 0}
+    for s in selected:
+        dist[length_bucket(s)] += 1
+    return selected, dist
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--count", type=int, default=100)
     ap.add_argument("--keyword", default="")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--threshold", type=float, default=0.6)
+    ap.add_argument("--mix", default="3:5:2", help="长度配比 短:中:长，按去标点后字符数分档，off 关闭")
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--from-file", default="", help="从文本文件读候选（每行一条），例如从豆包复制出来的结果")
     ap.add_argument("--base-url", default="")
@@ -126,7 +169,12 @@ def main() -> int:
         backend = "template"
         pool = template_words(a.seed, a.count, a.keyword)
 
-    kept, dropped = dedup(pool, a.threshold, a.count)
+    mix_on = a.mix.strip().lower() != "off"
+    kept, dropped = dedup(pool, a.threshold, len(pool) if mix_on else a.count)
+    dist = None
+    if mix_on:
+        kept, dist = apply_mix(kept, a.count, a.mix)
+
     OUT.mkdir(exist_ok=True)
     path = OUT / f"comments-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     with path.open("w", encoding="utf-8") as f:
@@ -136,6 +184,8 @@ def main() -> int:
     print(f"生成 {len(pool)} 条，去重丢弃 {dropped} 条，保留 {len(kept)} 条")
     print(f"阈值 {a.threshold}  后端 {backend}  seed {a.seed}")
     print(f"写入 {path}")
+    if dist is not None:
+        print(f"长度分布 短 {dist['短']} / 中 {dist['中']} / 长 {dist['长']}")
     for s in kept[:5]:
         print("  ·", s)
     return 0
