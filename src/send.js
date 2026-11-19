@@ -82,23 +82,46 @@ async function firstMatching(page, selectors) {
 }
 
 /**
- * 评论框首屏不一定渲染，先点开评论面板（图标常被判定为不可见，强制点/派发事件绕过）。
+ * 挂载评论输入框。实测评论面板首屏多半已经是开的，真正缺的是编辑器没挂载。
+ * 按顺序试选择器，普通 click（不 force）；最后才用评论图标兜底（force / dispatchEvent）。
  * 只在 --probe / --send 调用，--dry-run 不调用这个函数。
- * 只允许点评论图标，不用宽选择器兜底（避免误点「关注」等控件）。
  */
-async function openCommentPanel(page) {
-  const openers = ["[data-e2e='feed-comment-icon']", "[data-e2e='video-comment']"];
-  for (const sel of openers) {
+async function mountCommentBox(page) {
+  const steps = [
+    { sel: "[class*='comment-input']" },
+    { sel: "[class*='commentInput']" },
+    { sel: "[class*='DraftEditor']" },
+    { sel: "[data-e2e='feed-comment-icon']", fallback: true },
+    { sel: "[data-e2e='video-comment']", fallback: true },
+  ];
+  for (let i = 0; i < steps.length; i++) {
+    const { sel, fallback } = steps[i];
     const el = await page.$(sel);
-    if (!el) continue;
-    try {
-      await el.click({ force: true, timeout: 3000 });
-      console.log(`点了评论图标：${sel}`);
-    } catch (_) {
-      await el.dispatchEvent("click").catch(() => {});
-      console.log(`点了评论图标（dispatchEvent 兜底）：${sel}`);
+    if (!el) {
+      console.log(`第 ${i + 1} 步 ${sel}：未找到，跳过`);
+      continue;
     }
-    await sleep(2000);
+    try {
+      if (fallback) {
+        try {
+          await el.click({ force: true, timeout: 3000 });
+        } catch (_) {
+          await el.dispatchEvent("click").catch(() => {});
+        }
+      } else {
+        await el.click({ timeout: 3000 });
+      }
+      console.log(`第 ${i + 1} 步：点了 ${sel}`);
+    } catch (e) {
+      console.log(`第 ${i + 1} 步 ${sel}：点击失败 ${e.message.split("\n")[0]}`);
+      continue;
+    }
+    await sleep(1500);
+    const n = await page.$$eval("[contenteditable='true']", (els) => els.length);
+    if (n > 0) {
+      console.log(`第 ${i + 1} 步后 editable=${n}，挂载成功`);
+      return;
+    }
   }
 }
 
@@ -112,7 +135,7 @@ async function openCommentPanel(page) {
   await sleep(3000);
 
   if (MODE === "probe") {
-    await openCommentPanel(page);
+    await mountCommentBox(page);
     const found = await page.evaluate(() => {
       const pick = (el) => ({
         tag: el.tagName.toLowerCase(),
@@ -143,7 +166,7 @@ async function openCommentPanel(page) {
 
   let box = await firstMatching(page, cfg.commentBox);
   if (!box && MODE === "send") {
-    await openCommentPanel(page);
+    await mountCommentBox(page);
     box = await firstMatching(page, cfg.commentBox);
   }
   if (!box) {
