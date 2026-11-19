@@ -194,32 +194,38 @@ async function mountCommentBox(page) {
     await page.mouse.click(rect.x + rand(10, rect.width - 10), rect.y + rand(4, rect.height - 4));
     await page.keyboard.insertText(t);
     await sleep(rand(300, 900));
-    const btn = await firstMatching(page, cfg.submitButton);
-    if (!btn) {
-      console.error(`第 ${i + 1} 条：找不到发送按钮，停下。已发 ${i} 条。`);
-      break;
+
+    const countItems = () => page.$$eval("[data-e2e='comment-item']", (els) => els.length);
+    const editorText = () => page.$eval(".public-DraftEditor-content", (el) => el.innerText).catch(() => "");
+
+    // 抖音网页版 Draft.js 评论框 Enter 通常直接提交；条数没变且编辑器还有字才退回按钮兜底
+    const before = await countItems();
+    await page.keyboard.press("Enter");
+    await sleep(1500);
+    let after = await countItems();
+    if (after === before && (await editorText()).trim()) {
+      const btn = await firstMatching(page, cfg.submitButton);
+      if (!btn) {
+        console.error(`第 ${i + 1} 条：找不到发送按钮，停下。已发 ${i} 条。`);
+        break;
+      }
+      await btn.el.click();
+      await sleep(1500);
+      after = await countItems();
     }
-    await btn.el.click();
-    // 服务端确认：等到页面上真出现这条文字才算发出去；点成功≠发成功
-    let confirmed = false;
-    try {
-      await page.waitForFunction(
-        (t) => document.body.innerText.includes(t),
-        t,
-        { timeout: 8000 },
-      );
-      confirmed = true;
-    } catch (_) {
-      confirmed = false;
-    }
-    if (!confirmed) {
-      const shot = path.join(ROOT, "out", `unconfirmed-${Date.now()}.png`);
-      await page.screenshot({ path: shot, fullPage: false });
-      console.error(`[${i + 1}/${texts.length}] 未确认：页面 8s 内没出现这条评论。已停下，截图 ${shot}`);
+
+    // 判据收敛：网页版不显示自己刚发的评论（假阴性），body.innerText 又会把编辑器里的字算进去（假阳性），两者都不用。
+    // 只看编辑器是否清空、评论条数是否不少于提交前；这不代表服务端已确认，只代表“已提交”。
+    const cleared = !(await editorText()).trim();
+    const submitted = cleared && after >= before;
+    const shot = path.join(ROOT, "out", `after-submit-${Date.now()}.png`);
+    await page.screenshot({ path: shot, fullPage: false });
+    if (!submitted) {
+      console.error(`[${i + 1}/${texts.length}] 提交未达预期：编辑器是否清空=${cleared} / 提交前 ${before} 条 / 提交后 ${after} 条。已停下，截图 ${shot}`);
       console.error(`文本：${t}`);
       break;
     }
-    console.log(`[${i + 1}/${texts.length}] 已确认：${t}`);
+    console.log(`[${i + 1}/${texts.length}] 已提交（网页不显示自己新评论，未经页面复核）：${t}`);
     await sleep(1200);
   }
 
