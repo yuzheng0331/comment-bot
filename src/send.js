@@ -42,6 +42,7 @@ const CDP_EXPLICIT = process.argv.includes("--cdp");
 const CDP = arg("--cdp", `http://127.0.0.1:${PORT}`);
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
 const WAIT_SEC = Number(arg("--wait-sec", 15));
+const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
 const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
 
 if (!URL_) {
@@ -279,38 +280,28 @@ async function mountCommentBox(page) {
     await page.keyboard.insertText(t);
     await sleep(rand(300, 900));
 
-    const countItems = () => page.$$eval("[data-e2e='comment-item']", (els) => els.length);
     const editorText = () => page.$eval(".public-DraftEditor-content", (el) => el.innerText).catch(() => "");
 
-    // 抖音网页版 Draft.js 评论框 Enter 通常直接提交；条数没变且编辑器还有字才退回按钮兜底
-    const before = await countItems();
+    // 实测：提交比固定 1.5s 慢（曾误判失败，5 分钟后编辑器其实已空）。
+    // 改成轮询编辑器是否清空，最多等 SUBMIT_WAIT_SEC 秒，不再固定等一次就判定。
     await page.keyboard.press("Enter");
-    await sleep(1500);
-    let after = await countItems();
-    if (after === before && (await editorText()).trim()) {
-      const btn = await firstMatching(page, cfg.submitButton);
-      if (!btn) {
-        console.error(`第 ${i + 1} 条：找不到发送按钮，停下。已发 ${i} 条。`);
-        break;
-      }
-      await btn.el.click();
-      await sleep(1500);
-      after = await countItems();
+    const pollStart = Date.now();
+    let cleared = !(await editorText()).trim();
+    while (!cleared && Date.now() - pollStart < SUBMIT_WAIT_SEC * 1000) {
+      await sleep(400);
+      cleared = !(await editorText()).trim();
     }
+    const waitedSec = ((Date.now() - pollStart) / 1000).toFixed(1);
 
-    // 判据收敛：网页版不显示自己刚发的评论（假阴性），body.innerText 又会把编辑器里的字算进去（假阳性），两者都不用。
-    // 只看编辑器是否清空、评论条数是否不少于提交前；这不代表服务端已确认，只代表“已提交”。
-    const cleared = !(await editorText()).trim();
-    const submitted = cleared && after >= before;
-    const shot = path.join(ROOT, "out", `after-submit-${Date.now()}.png`);
-    await page.screenshot({ path: shot, fullPage: false });
-    if (!submitted) {
-      console.error(`[${i + 1}/${texts.length}] 提交未达预期：编辑器是否清空=${cleared} / 提交前 ${before} 条 / 提交后 ${after} 条。已停下，截图 ${shot}`);
+    if (!cleared) {
+      const shot = path.join(ROOT, "out", `after-submit-${Date.now()}.png`);
+      await page.screenshot({ path: shot, fullPage: false });
+      console.error(`[${i + 1}/${texts.length}] 提交未确认（编辑器 ${SUBMIT_WAIT_SEC} 秒未清空），截图 ${shot}`);
       console.error(`文本：${t}`);
       break;
     }
     fs.appendFileSync(sentFile, t + "\n");
-    console.log(`[${i + 1}/${texts.length}] 已提交（网页不显示自己新评论，未经页面复核）：${t}`);
+    console.log(`[${i + 1}/${texts.length}] 已提交（等待 ${waitedSec}s）：${t}`);
     await sleep(1200);
   }
 
