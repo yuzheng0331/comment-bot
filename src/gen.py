@@ -137,6 +137,68 @@ def apply_mix(pool: list[str], count: int, mix: str) -> tuple[list[str], dict[st
     return selected, dist
 
 
+HUMANIZE_TYPOS = [("的", "得"), ("在", "再"), ("那", "哪"), ("看", "刊"), ("买", "卖"), ("是", "事")]
+_TYPO_MAP = {a: b for a, b in HUMANIZE_TYPOS} | {b: a for a, b in HUMANIZE_TYPOS}
+HUMANIZE_EMOTICONS = ["(๑•̀ㅂ•́)و✧", "(｡･ω･｡)", "orz", "233", "awa", "QAQ"]
+_PUNCT_END = "。！？，、~…"
+HUMANIZE_ORDER = ["颜文字", "缺标点", "多标点", "断句", "重复字", "错字"]
+HUMANIZE_PROB = {"颜文字": 0.10, "缺标点": 0.25, "多标点": 0.08, "断句": 0.10, "重复字": 0.05, "错字": 0.04}
+
+
+def humanize_sentence(s: str, rnd: random.Random, stats: dict[str, int]) -> str:
+    """T-116：固定顺序掷骰，命中即应用，最多应用 2 条。"""
+    applied = 0
+    for name in HUMANIZE_ORDER:
+        if applied >= 2:
+            break
+        if name == "颜文字":
+            if length_bucket(s) == "短" and rnd.random() < HUMANIZE_PROB[name]:
+                s += rnd.choice(HUMANIZE_EMOTICONS)
+            else:
+                continue
+        elif name == "缺标点":
+            if s and s[-1] in _PUNCT_END and rnd.random() < HUMANIZE_PROB[name]:
+                s = s[:-1]
+            else:
+                continue
+        elif name == "多标点":
+            if rnd.random() < HUMANIZE_PROB[name]:
+                if s.endswith("！"):
+                    s += "！"
+                elif s.endswith("？"):
+                    s += "？"
+                elif not s.endswith("。"):
+                    s += "……"
+            else:
+                continue
+        elif name == "断句":
+            idx = s.find("，")
+            if idx == -1:
+                idx = s.find(",")
+            if idx != -1 and rnd.random() < HUMANIZE_PROB[name]:
+                s = s[:idx] + "\n" + s[idx + 1:]
+            else:
+                continue
+        elif name == "重复字":
+            positions = [i for i, ch in enumerate(s) if "一" <= ch <= "鿿"]
+            if positions and rnd.random() < HUMANIZE_PROB[name]:
+                i = rnd.choice(positions)
+                s = s[:i + 1] + s[i] + s[i + 1:]
+            else:
+                continue
+        else:  # 错字
+            plain_len = len(re.sub(r"[\s，。！？、,.!?~]", "", s))
+            cands = [i for i, ch in enumerate(s) if ch in _TYPO_MAP] if plain_len >= 15 else []
+            if cands and rnd.random() < HUMANIZE_PROB[name]:
+                i = rnd.choice(cands)
+                s = s[:i] + _TYPO_MAP[s[i]] + s[i + 1:]
+            else:
+                continue
+        stats[name] += 1
+        applied += 1
+    return s
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -152,6 +214,7 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--threshold", type=float, default=0.6)
     ap.add_argument("--mix", default="3:5:2", help="长度配比 短:中:长，按去标点后字符数分档，off 关闭")
+    ap.add_argument("--humanize", choices=["on", "off"], default="on", help="加人味噪声（错字/重复字/标点/断句/颜文字），off 关闭")
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--from-file", action="append", default=[], help="从文本文件读候选（每行一条），可重复给出以合并多个文件")
     ap.add_argument("--base-url", default="")
@@ -189,6 +252,11 @@ def main() -> int:
     if len(kept) < a.count:
         print(f"候选 {len(pool)} 条，去重后 {len(deduped)} 条，少于要求的 {a.count} 条，实际 {len(kept)} 条")
 
+    hstats = {name: 0 for name in HUMANIZE_ORDER}
+    if a.humanize == "on":
+        hrnd = random.Random(a.seed)
+        kept = [humanize_sentence(s, hrnd, hstats) for s in kept]
+
     OUT.mkdir(exist_ok=True)
     path = OUT / f"comments-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     with path.open("w", encoding="utf-8") as f:
@@ -200,6 +268,12 @@ def main() -> int:
     print(f"写入 {path}")
     if dist is not None:
         print(f"长度分布 短 {dist['短']} / 中 {dist['中']} / 长 {dist['长']}")
+    if a.humanize == "on":
+        print(
+            f"人味 颜文字 {hstats['颜文字']} / 缺标点 {hstats['缺标点']} / "
+            f"多标点 {hstats['多标点']} / 断句 {hstats['断句']} / "
+            f"重复 {hstats['重复字']} / 错字 {hstats['错字']}"
+        )
     for s in kept[:5]:
         print("  ·", s)
     return 0
