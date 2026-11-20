@@ -207,6 +207,26 @@ def humanize_sentence(s: str, rnd: random.Random, stats: dict[str, int]) -> str:
     return s
 
 
+STICKER_PUNCT_END = "。！？…"
+
+
+def load_stickers() -> list[str]:
+    text = (ROOT / "src" / "douyin_stickers.txt").read_text(encoding="utf-8")
+    return [x.strip() for x in text.splitlines() if x.strip()]
+
+
+def sticker_sentence(s: str, rnd: random.Random, stickers: list[str], rate: float) -> tuple[str, bool]:
+    """T-120：按 rate 掷骰，命中则句末追加 1 个短码；句末是标点（。！？…）则替换掉它。"""
+    if rnd.random() >= rate:
+        return s, False
+    pick = rnd.choice(stickers)
+    if s and s[-1] in STICKER_PUNCT_END:
+        s = s[:-1] + pick
+    else:
+        s = s + pick
+    return s, True
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -223,6 +243,8 @@ def main() -> int:
     ap.add_argument("--threshold", type=float, default=0.6)
     ap.add_argument("--mix", default="3:5:2", help="长度配比 短:中:长，按去标点后字符数分档，off 关闭")
     ap.add_argument("--humanize", choices=["on", "off"], default="on", help="加人味噪声（错字/重复字/标点/断句/颜文字），off 关闭")
+    ap.add_argument("--sticker", choices=["on", "off"], default="on", help="句末随机加抖音表情短码，off 关闭")
+    ap.add_argument("--sticker-rate", type=float, default=0.10, help="命中率，默认 0.10")
     ap.add_argument("--llm", action="store_true")
     ap.add_argument("--from-file", action="append", default=[], help="从文本文件读候选（每行一条），可重复给出以合并多个文件")
     ap.add_argument("--base-url", default="")
@@ -265,6 +287,17 @@ def main() -> int:
         hrnd = random.Random(a.seed)
         kept = [humanize_sentence(s, hrnd, hstats) for s in kept]
 
+    sticker_hits = 0
+    if a.sticker == "on":
+        stickers = load_stickers()
+        srnd = random.Random(a.seed)
+        new_kept = []
+        for s in kept:
+            s, hit = sticker_sentence(s, srnd, stickers, a.sticker_rate)
+            sticker_hits += hit
+            new_kept.append(s)
+        kept = new_kept
+
     OUT.mkdir(exist_ok=True)
     path = OUT / f"comments-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     with path.open("w", encoding="utf-8") as f:
@@ -282,6 +315,8 @@ def main() -> int:
             f"多标点 {hstats['多标点']} / 断句 {hstats['断句']} / "
             f"重复 {hstats['重复字']} / 错字 {hstats['错字']}"
         )
+    if a.sticker == "on":
+        print(f"表情 {sticker_hits}/{len(kept)}")
     for s in kept[:5]:
         print("  ·", s)
     return 0
