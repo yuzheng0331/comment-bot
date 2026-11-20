@@ -13,6 +13,8 @@
  */
 const fs = require("fs");
 const path = require("path");
+const http = require("http");
+const { spawn } = require("child_process");
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -33,8 +35,14 @@ const LONGCHANCE = Number(arg("--long-chance", 0.05));
 const LONGSEC = Number(arg("--long-sec", 300));
 const LIMIT = Number(arg("--limit", 0));
 const SKIP = Number(arg("--skip", 0));
-const CDP = arg("--cdp", "http://127.0.0.1:9222");
+const PROFILE = arg("--profile", "D:\\comment-bot\\profile");
+const PORT = Number(arg("--port", 9333));
+const CHROME_PATH = arg("--chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
+const CDP_EXPLICIT = process.argv.includes("--cdp");
+const CDP = arg("--cdp", `http://127.0.0.1:${PORT}`);
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
+const WAIT_SEC = Number(arg("--wait-sec", 15));
+const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
 
 if (!URL_) {
   console.error("需要 --url <帖子地址>");
@@ -48,6 +56,44 @@ if (MODE !== "probe" && !FILE) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const expDelay = (mean) => Math.round(-Math.log(1 - Math.random()) * mean * 1000);
 const rand = (a, b) => a + Math.random() * (b - a);
+
+/** 探测调试端口是否已通（GET /json/version，1s 超时） */
+function probePort(port) {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { host: "127.0.0.1", port, path: "/json/version", timeout: 1000 },
+      (res) => { res.resume(); resolve(true); }
+    );
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+  });
+}
+
+/** 端口不通就用同一个 profile 拉起 Chrome；最多等 20 秒，还不通就退出码 5 */
+async function ensureChromeRunning(port, profile, chromePath) {
+  if (await probePort(port)) return;
+  spawn(
+    chromePath,
+    [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+    ],
+    { detached: true, stdio: "ignore" }
+  ).unref();
+
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    await sleep(500);
+    if (await probePort(port)) {
+      console.log(`已拉起 Chrome（端口 ${port}，profile ${profile}）`);
+      return;
+    }
+  }
+  console.error("Chrome 没起来，检查 --chrome 路径或 profile 是否被占用");
+  process.exit(5);
+}
 
 /** 发布前“摸鱼”：另开一页随便翻几下，再回来，模拟人先看再评论 */
 async function warmup(ctx, idleSec) {
@@ -72,6 +118,16 @@ function loadTexts(p) {
   return fs.readFileSync(p, "utf8")
     .split(/\r?\n/).filter(Boolean)
     .map((l) => JSON.parse(l).text);
+}
+
+/** 等评论区任一挂载候选出现（懒挂载，固定等待不够）。返回是否就绪。 */
+async function waitCommentReady(page, selectors, timeoutMs) {
+  try {
+    await Promise.any(selectors.map((sel) => page.waitForSelector(sel, { timeout: timeoutMs })));
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 async function firstMatching(page, selectors) {
@@ -127,13 +183,21 @@ async function mountCommentBox(page) {
 }
 
 (async () => {
+  if (!CDP_EXPLICIT) await ensureChromeRunning(PORT, PROFILE, CHROME_PATH);
   const browser = await chromium.connectOverCDP(CDP);
   const ctx = browser.contexts()[0];
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
 
   await page.goto(URL_, { waitUntil: "domcontentloaded" });
-  await sleep(3000);
+  const waitStart = Date.now();
+  const ready = await waitCommentReady(page, READY_SELECTORS, WAIT_SEC * 1000);
+  const waitedSec = ((Date.now() - waitStart) / 1000).toFixed(1);
+  if (!ready) {
+    console.error(`页面 ${WAIT_SEC} 秒内没出现评论区（可能是账号/视频限制）`);
+    process.exit(3);
+  }
+  console.log(`评论区已就绪（等待 ${waitedSec}s）`);
 
   if (MODE === "probe") {
     await mountCommentBox(page);
