@@ -207,7 +207,7 @@ def humanize_sentence(s: str, rnd: random.Random, stats: dict[str, int]) -> str:
     return s
 
 
-STICKER_PUNCT_END = "。！？…"
+STICKER_PUNCT_END = "。！？…，、,.!?~～　"
 
 
 def load_stickers() -> list[str]:
@@ -216,14 +216,11 @@ def load_stickers() -> list[str]:
 
 
 def sticker_sentence(s: str, rnd: random.Random, stickers: list[str], rate: float) -> tuple[str, bool]:
-    """T-120：按 rate 掷骰，命中则句末追加 1 个短码；句末是标点（。！？…）则替换掉它。"""
+    """T-120/T-121：按 rate 掷骰，命中则句末追加 1 个短码；先去掉句末**整段连续**标点（含全角空格）再拼接。"""
     if rnd.random() >= rate:
         return s, False
     pick = rnd.choice(stickers)
-    if s and s[-1] in STICKER_PUNCT_END:
-        s = s[:-1] + pick
-    else:
-        s = s + pick
+    s = s.rstrip(STICKER_PUNCT_END) + pick
     return s, True
 
 
