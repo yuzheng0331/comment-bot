@@ -72,7 +72,18 @@ function probePort(port) {
 
 /** 端口不通就用同一个 profile 拉起 Chrome；最多等 20 秒，还不通就退出码 5 */
 async function ensureChromeRunning(port, profile, chromePath) {
-  if (await probePort(port)) return;
+  if (await probePort(port)) {
+    console.log(`复用已有 Chrome（端口 ${port}）`);
+    return;
+  }
+
+  // 探测不通先等 3 秒重探：可能是另一个进程正在拉起，别抢着 spawn
+  await sleep(3000);
+  if (await probePort(port)) {
+    console.log(`等待其它进程拉起：端口 ${port} 已通，复用`);
+    return;
+  }
+
   spawn(
     chromePath,
     [
@@ -84,15 +95,23 @@ async function ensureChromeRunning(port, profile, chromePath) {
     { detached: true, stdio: "ignore" }
   ).unref();
 
+  let flickered = false;
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
     await sleep(500);
     if (await probePort(port)) {
-      console.log(`已拉起 Chrome（端口 ${port}，profile ${profile}）`);
-      return;
+      if (await probePort(port)) {
+        console.log(`已拉起 Chrome（端口 ${port}，profile ${profile}）`);
+        return;
+      }
+      flickered = true; // 端口短暂通过又断开，像是别的进程拉起后又连不上
     }
   }
-  console.error("Chrome 没起来，检查 --chrome 路径或 profile 是否被占用");
+  if (flickered) {
+    console.error("另一个进程已拉起，但连不上，检查端口是否被重新占用");
+  } else {
+    console.error("Chrome 没起来，检查 --chrome 路径或 profile 是否被占用");
+  }
   process.exit(5);
 }
 
