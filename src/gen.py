@@ -145,8 +145,16 @@ HUMANIZE_ORDER = ["颜文字", "缺标点", "多标点", "断句", "重复字", 
 HUMANIZE_PROB = {"颜文字": 0.10, "缺标点": 0.25, "多标点": 0.08, "断句": 0.10, "重复字": 0.05, "错字": 0.04}
 
 
+def tighten_cjk_ascii_spaces(s: str) -> str:
+    """T-119：删除中日韩字符与 ASCII 字母/数字之间的空格（含全角空格），双向。不动两个拉丁词之间的空格。"""
+    s = re.sub(r"(?<=[一-鿿])[ 　]+(?=[A-Za-z0-9])", "", s)
+    s = re.sub(r"(?<=[A-Za-z0-9])[ 　]+(?=[一-鿿])", "", s)
+    return s
+
+
 def humanize_sentence(s: str, rnd: random.Random, stats: dict[str, int]) -> str:
-    """T-116：固定顺序掷骰，命中即应用，最多应用 2 条。"""
+    """T-116：固定顺序掷骰，命中即应用，最多应用 2 条。T-119：先删中英/数字间的空格，再走噪声链。"""
+    s = tighten_cjk_ascii_spaces(s)
     applied = 0
     for name in HUMANIZE_ORDER:
         if applied >= 2:
