@@ -29,10 +29,15 @@ const SETTLE_MS = Number(arg("--settle-sec", 4)) * 1000;
 const MAX_MS = Number(arg("--max-sec", 180)) * 1000;
 
 const INPUT = ["textarea", "div[contenteditable='true']", "[contenteditable='plaintext-only']"];
-// 探测确认（2026-11-20，真实豆包网页版）：AI 回复的叶子容器类名是
-// container-xxxxx（CSS module 哈希后缀），嵌在 receiveMessage-xxxxx 消息行里；
-// 取最后一个匹配元素即最新一条回复、且不含时间戳/追问建议文本。
-const REPLY = ["[class*='receiveMessage'] [class*='container-']"];
+// 探测确认（2026-11-20，真实豆包网页版，CDP 9333，诊断命令见 reports/T-111.md）：
+// 回复消息行容器类名是 receiveMessage-xxxxx，取最后一个即最新一条回复；
+// 回复正文被拆成多个 container-xxxxx（CSS module 哈希后缀）子块，需按顺序全部拼接，
+// 只取 blocks[blocks.length-1] 会漏掉长回复的前面部分。
+const REPLY_CONTAINER = "[class*='receiveMessage']";
+const REPLY_BLOCK = "[class*='container-']";
+// 探测确认（2026-11-20，CDP 9333）：新对话按钮 data-testid="create_conversation_button"；
+// 退化方案按文案匹配「新对话」等文本兜底。
+const NEW_CHAT_TEXTS = ["新对话", "新建对话", "新的对话", "新建会话"];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -42,6 +47,26 @@ async function firstMatching(page, sels) {
     if (el) return { el, sel: s };
   }
   return null;
+}
+
+async function startNewChat(page) {
+  const ok = await page.evaluate((texts) => {
+    const el =
+      document.querySelector("[data-testid='create_conversation_button']") ||
+      [...document.querySelectorAll("button, a, div[role='button'], span")].find((e) => {
+        const t = (e.innerText || "").trim();
+        return t.length > 0 && t.length < 12 && texts.some((x) => t.includes(x));
+      });
+    if (el) {
+      el.click();
+      return true;
+    }
+    return false;
+  }, NEW_CHAT_TEXTS);
+  await sleep(1500);
+  if (ok) console.log("新对话：成功");
+  else console.warn("新对话：失败（未找到入口，继续用当前对话，可能复用历史导致短回复）");
+  return ok;
 }
 
 (async () => {
@@ -76,6 +101,8 @@ async function firstMatching(page, sels) {
     return;
   }
 
+  await startNewChat(page);
+
   if (!PROMPT_FILE) {
     console.error("需要 --prompt <文件>，里面是完整提示词");
     process.exit(2);
@@ -98,11 +125,19 @@ async function firstMatching(page, sels) {
   let text = "";
   while (Date.now() - t0 < MAX_MS) {
     await sleep(1000);
-    const blocks = await page.$$(REPLY.join(","));
-    text = "";
-    if (blocks.length) {
-      text = (await blocks[blocks.length - 1].innerText()).trim();
-    }
+    // 探测确认（2026-11-20，CDP 9333）：container-xxx 会命中嵌套的外层包裹 div
+    // （同一段文字被 wrapper 和内层重复匹配），必须只取不含下级 container- 的叶子节点，
+    // 否则同一段话会被拼接 3~4 遍。
+    text = await page.evaluate(
+      ({ containerSel, blockSel }) => {
+        const containers = [...document.querySelectorAll(containerSel)];
+        if (!containers.length) return "";
+        const last = containers[containers.length - 1];
+        const blocks = [...last.querySelectorAll(blockSel)].filter((b) => !b.querySelector(blockSel));
+        return blocks.map((b) => b.innerText.trim()).filter(Boolean).join("\n");
+      },
+      { containerSel: REPLY_CONTAINER, blockSel: REPLY_BLOCK }
+    );
     if (text !== last) {
       last = text;
       stableSince = Date.now();
@@ -121,7 +156,11 @@ async function firstMatching(page, sels) {
   const lines = text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
   fs.writeFileSync(OUT_FILE, lines.join("\n"), "utf8");
+  const lens = lines.map((l) => l.length);
+  const minLen = lens.length ? Math.min(...lens) : 0;
+  const maxLen = lens.length ? Math.max(...lens) : 0;
   console.log(`抓取 ${lines.length} 行，写入 ${OUT_FILE}`);
+  console.log(`最短 ${minLen} 字，最长 ${maxLen} 字`);
   for (const l of lines.slice(0, 5)) console.log("  ·", l);
 
   await page.close();

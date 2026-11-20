@@ -138,14 +138,22 @@ def apply_mix(pool: list[str], count: int, mix: str) -> tuple[list[str], dict[st
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "示例：\n"
+            "  生成多少条：--count 60\n"
+            "  从哪来：--from-file out/a.txt --from-file out/b.txt（可重复；或 --llm；不给则用内置模板）\n"
+            "  发送：python send.js --limit 60\n"
+        ),
+    )
     ap.add_argument("--count", type=int, default=100)
     ap.add_argument("--keyword", default="")
     ap.add_argument("--seed", type=int, default=int(time.time()))
     ap.add_argument("--threshold", type=float, default=0.6)
     ap.add_argument("--mix", default="3:5:2", help="长度配比 短:中:长，按去标点后字符数分档，off 关闭")
     ap.add_argument("--llm", action="store_true")
-    ap.add_argument("--from-file", default="", help="从文本文件读候选（每行一条），例如从豆包复制出来的结果")
+    ap.add_argument("--from-file", action="append", default=[], help="从文本文件读候选（每行一条），可重复给出以合并多个文件")
     ap.add_argument("--base-url", default="")
     ap.add_argument("--key", default="")
     ap.add_argument("--model", default="")
@@ -153,9 +161,11 @@ def main() -> int:
 
     if a.from_file:
         backend = "file"
-        raw = Path(a.from_file).read_text(encoding="utf-8", errors="replace")
-        pool = [re.sub(r"^\s*[\d.、)\-]+\s*", "", x).strip() for x in raw.splitlines()]
-        pool = [x for x in pool if x]
+        pool = []
+        for fp in a.from_file:
+            raw = Path(fp).read_text(encoding="utf-8", errors="replace")
+            lines = [re.sub(r"^\s*[\d.、)\-]+\s*", "", x).strip() for x in raw.splitlines()]
+            pool.extend(x for x in lines if x)
         if not pool:
             print(f"{a.from_file} 里没有可用行")
             return 2
@@ -170,10 +180,14 @@ def main() -> int:
         pool = template_words(a.seed, a.count, a.keyword)
 
     mix_on = a.mix.strip().lower() != "off"
-    kept, dropped = dedup(pool, a.threshold, len(pool) if mix_on else a.count)
+    deduped, dropped = dedup(pool, a.threshold, len(pool) if mix_on else a.count)
+    kept = deduped
     dist = None
     if mix_on:
-        kept, dist = apply_mix(kept, a.count, a.mix)
+        kept, dist = apply_mix(deduped, a.count, a.mix)
+
+    if len(kept) < a.count:
+        print(f"候选 {len(pool)} 条，去重后 {len(deduped)} 条，少于要求的 {a.count} 条，实际 {len(kept)} 条")
 
     OUT.mkdir(exist_ok=True)
     path = OUT / f"comments-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"

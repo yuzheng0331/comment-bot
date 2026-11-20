@@ -32,6 +32,7 @@ const MEAN = Number(arg("--mean-sec", 45));      // 指数分布均值
 const LONGCHANCE = Number(arg("--long-chance", 0.05));
 const LONGSEC = Number(arg("--long-sec", 300));
 const LIMIT = Number(arg("--limit", 0));
+const SKIP = Number(arg("--skip", 0));
 const CDP = arg("--cdp", "http://127.0.0.1:9222");
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
 
@@ -157,7 +158,26 @@ async function mountCommentBox(page) {
     return;
   }
 
-  const texts = loadTexts(FILE).slice(0, LIMIT > 0 ? LIMIT : undefined);
+  const allTexts = loadTexts(FILE);
+  const postId = (URL_.match(/(\d{5,})/) || [])[1] || "unknown";
+  const sentFile = path.join(ROOT, "out", `sent-${postId}.txt`);
+  const sentSet = new Set(
+    fs.existsSync(sentFile) ? fs.readFileSync(sentFile, "utf8").split(/\r?\n/).filter(Boolean) : []
+  );
+
+  const skipCount = Math.min(SKIP, allTexts.length);
+  let recordSkipped = 0;
+  const afterRecord = allTexts.slice(skipCount).filter((t) => {
+    if (sentSet.has(t)) {
+      console.log(`跳过已发：${t}`);
+      recordSkipped++;
+      return false;
+    }
+    return true;
+  });
+  const texts = afterRecord.slice(0, LIMIT > 0 ? LIMIT : undefined);
+  console.log(`共 ${allTexts.length} 条 / 记录跳过 ${recordSkipped} 条 / --skip 跳过 ${skipCount} 条 / 本次将发 ${texts.length} 条`);
+
   const cfg = CFG[PLATFORM];
   if (!cfg) {
     console.error(`platforms.json 里没有 ${PLATFORM}`);
@@ -225,6 +245,7 @@ async function mountCommentBox(page) {
       console.error(`文本：${t}`);
       break;
     }
+    fs.appendFileSync(sentFile, t + "\n");
     console.log(`[${i + 1}/${texts.length}] 已提交（网页不显示自己新评论，未经页面复核）：${t}`);
     await sleep(1200);
   }
