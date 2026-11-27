@@ -9,3 +9,4 @@
 | `reports/` | 回执 | 一卡一文件 |
 
 优先级：`CLAUDE.md` > `docs/STATE.md` > 其他。
+| `docs/SURVIVAL.md` | 评论存活记录（发出 vs 7 天后） | 每次刷完追加 |

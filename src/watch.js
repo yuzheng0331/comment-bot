@@ -30,8 +30,10 @@ function arg(name, def = null) {
 
 const URL_ = arg("--url");
 const PORT = Number(arg("--port", 9333));
-const INTERVAL = Number(arg("--interval", 5)) * 60 * 1000;
-const STALL = Number(arg("--stall", 20)) * 60 * 1000;
+const DAILY = !!arg("--daily");
+const INTERVAL = DAILY ? 24 * 60 * 60 * 1000 : Number(arg("--interval", 5)) * 60 * 1000;
+// 每日模式下采样间隔就是 24 小时，报警阈值给 25 小时（超过一天没涨才提示）
+const STALL = DAILY ? 25 * 60 * 60 * 1000 : Number(arg("--stall", 20)) * 60 * 1000;
 const ONCE = !!arg("--once");
 
 if (!URL_) {
