@@ -208,6 +208,8 @@ async function mountCommentBox(page) {
   const ctx = browser.contexts()[0];
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
+  // 多进程并发时新开的标签页在后台，会被节流导致页面渲染不全；先把这一页切到前台再导航
+  await page.bringToFront().catch(() => {});
 
   await page.goto(URL_, { waitUntil: "domcontentloaded" });
   const waitStart = Date.now();
@@ -289,9 +291,11 @@ async function mountCommentBox(page) {
     const wait = i === 0 ? 0 : Math.random() < LONGCHANCE ? LONGSEC * 1000 : expDelay(MEAN);
     if (MODE === "dry") {
       console.log(`[${i + 1}/${texts.length}] 等 ${Math.round(wait / 1000)}s → ${t}`);
-      continue;
-    }
+      continue;    }
     if (wait) await sleep(wait);
+    // 多进程并发时，后台标签页会被浏览器节流，元素“不可交互”导致点击超时；先切到前台
+    await page.bringToFront().catch(() => {});
+    if (i === 0) console.log("前台化：ok");
     // 点输入框的随机位置，不总是正中
     const rect = await box.el.boundingBox();
     await page.mouse.move(rand(200, 1100), rand(200, 700), { steps: 8 });
