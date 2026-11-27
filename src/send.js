@@ -245,7 +245,11 @@ async function mountCommentBox(page) {
   }
 
   const allTexts = loadTexts(FILE);
-  const postId = (URL_.match(/(\d{5,})/) || [])[1] || "unknown";
+  // 短链（v.douyin.com/xxx）里没有视频 id，必须用导航后的真实地址；
+  // 否则所有短链视频的已发记录都会落到 sent-unknown.txt，跨视频互相串味。
+  const resolvedUrl = page.url() || URL_;
+  const postId =
+    (resolvedUrl.match(/video\/(\d{5,})/) || resolvedUrl.match(/(\d{9,})/) || [])[1] || "unknown";
   const sentFile = path.join(ROOT, "out", `sent-${postId}.txt`);
   const sentSet = new Set(
     fs.existsSync(sentFile) ? fs.readFileSync(sentFile, "utf8").split(/\r?\n/).filter(Boolean) : []
