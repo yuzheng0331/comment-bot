@@ -244,6 +244,7 @@ async function mountCommentBox(page) {
     return;
   }
 
+  let keepOpen = false;
   const allTexts = loadTexts(FILE);
   // 短链（v.douyin.com/xxx）里没有视频 id，必须用导航后的真实地址；
   // 否则所有短链视频的已发记录都会落到 sent-unknown.txt，跨视频互相串味。
@@ -323,7 +324,16 @@ async function mountCommentBox(page) {
     if (!cleared) {
       const shot = path.join(ROOT, "out", `after-submit-${Date.now()}.png`);
       await page.screenshot({ path: shot, fullPage: false });
-      console.error(`[${i + 1}/${texts.length}] 提交未确认（编辑器 ${SUBMIT_WAIT_SEC} 秒未清空），截图 ${shot}`);
+      // 检测是不是弹了人机验证：那种情况下必须把页面留给用户填验证码，不能关掉
+      const needVerify = await page
+        .evaluate(() => /接收短信验证码|获取验证码|为确保是本人操作/.test(document.body.innerText))
+        .catch(() => false);
+      if (needVerify) {
+        keepOpen = true;
+        console.error(`[${i + 1}/${texts.length}] 需要短信验证：页面已保留，请在浏览器窗口里完成验证后重跑`);
+      } else {
+        console.error(`[${i + 1}/${texts.length}] 提交未确认（编辑器 ${SUBMIT_WAIT_SEC} 秒未清空），截图 ${shot}`);
+      }
       console.error(`文本：${t}`);
       break;
     }
@@ -332,7 +342,7 @@ async function mountCommentBox(page) {
     await sleep(1200);
   }
 
-  await page.close();
+  if (!keepOpen) await page.close();
   await browser.close();
 })().catch((e) => {
   console.error("出错：", e.message);
