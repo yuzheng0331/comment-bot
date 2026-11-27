@@ -72,6 +72,20 @@ def llm_words(base_url: str, key: str, model: str, keyword: str, count: int) -> 
     return [x for x in lines if x]
 
 
+def is_meta_line(s: str) -> bool:
+    """豆包偶尔在正文后附一行「（统计：…）」，那不是评论，必须丢掉。
+
+    判据：整行被括号包住，或含统计/说明之类的元信息词。宁可多丢一条正常评论，
+    也不要把这种说明发到评论区——它一眼就看出是机器生成的。
+    """
+    t = s.strip()
+    if not t:
+        return True
+    if re.fullmatch(r"[（(].*[）)]", t):
+        return True
+    return bool(re.search(r"统计[:：]|说明[:：]|以上\d+条|共计\d+条|按要求|无emoji", t))
+
+
 def grams(s: str, n: int = 3) -> set[str]:
     s = re.sub(r"[\s，。！？、,.!?~]", "", s)
     return {s[i:i + n] for i in range(max(0, len(s) - n + 1))} or {s}
@@ -255,7 +269,7 @@ def main() -> int:
         for fp in a.from_file:
             raw = Path(fp).read_text(encoding="utf-8", errors="replace")
             lines = [re.sub(r"^\s*[\d.、)\-]+\s*", "", x).strip() for x in raw.splitlines()]
-            pool.extend(x for x in lines if x)
+            pool.extend(x for x in lines if x and not is_meta_line(x))
         if not pool:
             print(f"{a.from_file} 里没有可用行")
             return 2
