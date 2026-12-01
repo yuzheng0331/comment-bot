@@ -395,6 +395,16 @@ async function mountCommentBox(page) {
       }
     }
     if (!rect) {
+      // 提交后评论面板会整块重渲染，输入框可能暂时不在；重挂一次再试，别整轮报废
+      console.log(`[${i + 1}/${texts.length}] 输入框丢失，尝试重新挂载`);
+      await mountCommentBox(page).catch(() => {});
+      const again = await firstMatching(page, cfg.commentBox);
+      if (again) {
+        box = again;
+        rect = await again.el.boundingBox().catch(() => null);
+      }
+    }
+    if (!rect) {
       console.error(`[${i + 1}/${texts.length}] 输入框不可定位，停下`);
       break;
     }
