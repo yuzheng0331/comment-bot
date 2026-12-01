@@ -78,7 +78,7 @@ async function readCount() {
     console.error(`读不到评论数，原始文本=${JSON.stringify(first.raw)}`);
     process.exit(3);
   }
-  const videoId = (first.url.match(/video\/(\d+)/) || [, "unknown"])[1];
+  const videoId = (first.url.match(/\/(?:video|note)\/(\d+)/) || [, "unknown"])[1];
   const logPath = path.join(ROOT, "out", `health-${videoId}.log`);
   fs.mkdirSync(path.dirname(logPath), { recursive: true });
 

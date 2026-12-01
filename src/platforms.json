@@ -1,12 +1,12 @@
 {
   "douyin": {
     "commentBox": [
-      ".public-DraftEditor-content",
-      "div[class*='DraftEditor'] [contenteditable='true']",
-      "div[class*='comment-input'] [contenteditable='true']"
+      "[data-e2e='comment-input']",
+      "div[contenteditable='true']",
+      "textarea"
     ],
     "submitButton": [
-      "[class*='commentInput-right-ct'] span[class]:last-of-type",
+      "[data-e2e='comment-submit']",
       "button:has-text('发送')",
       "div[role='button']:has-text('发送')"
     ],
@@ -21,12 +21,16 @@
   },
   "xhs": {
     "commentBox": [
-      "div[contenteditable='true']",
-      "textarea"
+      ".content-input",
+      "div[class*='content-input']"
     ],
+    "mountClick": "说点什么...",
     "submitButton": [
-      "button:has-text('发送')",
-      "button:has-text('评论')"
+      "button.btn.submit",
+      "button:has-text('发送')"
+    ],
+    "countEl": [
+      ".total"
     ],
     "commentItem": [
       "div[class*='comment-item']"

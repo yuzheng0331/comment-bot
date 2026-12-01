@@ -44,6 +44,8 @@ const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
 const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
 const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
+// 小红书的评论框/计数和抖音完全不同，就绪判据要跟着平台走
+const XHS_READY_SELECTORS = [".content-input", ".total", "[class*='comment-item']"];
 
 if (!URL_) {
   console.error("需要 --url <帖子地址>");
@@ -143,7 +145,8 @@ function loadTexts(p) {
 /** 等评论区任一挂载候选出现（懒挂载，固定等待不够）。返回是否就绪。 */
 async function waitCommentReady(page, selectors, timeoutMs) {
   try {
-    await Promise.any(selectors.map((sel) => page.waitForSelector(sel, { timeout: timeoutMs })));
+    const list = PLATFORM === "xhs" ? XHS_READY_SELECTORS : selectors;
+    await Promise.any(list.map((sel) => page.waitForSelector(sel, { timeout: timeoutMs, state: "attached" })));
     return true;
   } catch (_) {
     return false;
@@ -164,6 +167,66 @@ async function firstMatching(page, selectors) {
  * 只在 --probe / --send 调用，--dry-run 不调用这个函数。
  */
 async function mountCommentBox(page) {
+  // 图文作品（/note/）的评论输入框藏在侧栏的「评论(27)」标签后面，先把它点开。
+  // 视频页没有这个标签，匹配不到就自然跳过。用 JS 直接点，避免选择器因重渲染失效。
+  const tabClicked = await page
+    .evaluate(() => {
+      const hit = [...document.querySelectorAll("div,span,button")].find(
+        (e) => /^评论\(\d+\)$/.test((e.innerText || "").trim()) && e.getBoundingClientRect().width > 20
+      );
+      if (!hit) return false;
+      hit.click();
+      return true;
+    })
+    .catch(() => false);
+  if (tabClicked) {
+    await page.waitForTimeout(1500);
+    console.log("点了侧栏的「评论(N)」标签");
+  }
+  // 图文作品：先切到「评论(N)」标签。必须按元素中心的真实鼠标点击——
+  // 用 DOM.click() 或 locator.click() 在这个页面上都不生效（React 只认真实坐标事件）。
+  try {
+    // 侧栏是后渲染的，先等「评论(N)」出现，否则会误判成“没有标签”
+    await page
+      .waitForFunction(
+        () =>
+          [...document.querySelectorAll("div,span")].some((e) =>
+            /^评论\(\d+\)$/.test((e.innerText || "").trim())
+          ),
+        { timeout: 15000 }
+      )
+      .catch(() => {});
+    const rect = await page.evaluate(() => {
+      const el = [...document.querySelectorAll("div,span")].find(
+        (e) => /^评论\(\d+\)$/.test((e.innerText || "").trim())
+      );
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    });
+    if (rect) {
+      await page.mouse.click(rect.x, rect.y);
+      await page.waitForTimeout(2000);
+      console.log("切到「评论(N)」标签");
+    }
+  } catch (_) {}
+  // 真正可点的是占位文案本身（外层容器常是 0×0）。图文页在右侧评论面板里。
+  const placeholderHit = await page
+    .evaluate(() => {
+      const hit = [...document.querySelectorAll("div,span")].find((e) => {
+        const t = (e.innerText || "").trim();
+        const r = e.getBoundingClientRect();
+        return (t === "留下你的精彩评论吧" || t === "说点什么...") && r.width > 40 && r.height > 10;
+      });
+      if (!hit) return false;
+      hit.click();
+      return true;
+    })
+    .catch(() => false);
+  if (placeholderHit) {
+    await page.waitForTimeout(1200);
+    console.log("点了评论框占位文案");
+  }
   const steps = [
     { sel: "[class*='comment-input']" },
     { sel: "[class*='commentInput']" },
@@ -173,13 +236,25 @@ async function mountCommentBox(page) {
   ];
   for (let i = 0; i < steps.length; i++) {
     const { sel, fallback } = steps[i];
-    const el = await page.$(sel);
-    if (!el) {
+    // 同一选择器常匹配到多个：外层包裹是 0×0，真正可点的是有尺寸的那个。
+    // 取面积最大的一个，避免点空。
+    const box = await page
+      .$$eval(sel, (els) =>
+        els
+          .map((e, idx) => {
+            const r = e.getBoundingClientRect();
+            return { idx, area: Math.round(r.width) * Math.round(r.height) };
+          })
+          .sort((a, b) => b.area - a.area)[0] || null
+      )
+      .catch(() => null);
+    if (!box) {
       console.log(`第 ${i + 1} 步 ${sel}：未找到，跳过`);
       continue;
     }
+    const el = (await page.$$(sel))[box.idx];
     try {
-      if (fallback) {
+      if (fallback || box.area === 0) {
         try {
           await el.click({ force: true, timeout: 3000 });
         } catch (_) {
@@ -188,7 +263,7 @@ async function mountCommentBox(page) {
       } else {
         await el.click({ timeout: 3000 });
       }
-      console.log(`第 ${i + 1} 步：点了 ${sel}`);
+      console.log(`第 ${i + 1} 步：点了 ${sel}（面积 ${box.area}）`);
     } catch (e) {
       console.log(`第 ${i + 1} 步 ${sel}：点击失败 ${e.message.split("\n")[0]}`);
       continue;
@@ -275,6 +350,14 @@ async function mountCommentBox(page) {
     process.exit(2);
   }
 
+  // 小红书这类站点，评论框被「说点什么...」占位层盖住，必须先把占位层点开才能输入
+  if (cfg.mountClick) {
+    const ph = page.getByText(cfg.mountClick, { exact: false }).first();
+    const ok = await ph.click({ timeout: 5000 }).then(() => true).catch(() => false);
+    console.log(ok ? `点开了输入框（${cfg.mountClick}）` : `没找到「${cfg.mountClick}」，直接找输入框`);
+    if (ok) await sleep(600);
+  }
+
   let box = await firstMatching(page, cfg.commentBox);
   if (!box && MODE === "send") {
     await mountCommentBox(page);
@@ -301,23 +384,57 @@ async function mountCommentBox(page) {
     // 多进程并发时，后台标签页会被浏览器节流，元素“不可交互”导致点击超时；先切到前台
     await page.bringToFront().catch(() => {});
     if (i === 0) console.log("前台化：ok");
-    // 点输入框的随机位置，不总是正中
-    const rect = await box.el.boundingBox();
+    // 点输入框的随机位置，不总是正中。提交后页面会重渲染，旧句柄会失效
+    // （boundingBox() 返回 null，再取 .x 就崩），所以每轮都重新定位一次。
+    let rect = await box.el.boundingBox().catch(() => null);
+    if (!rect) {
+      const again = await firstMatching(page, cfg.commentBox);
+      if (again) {
+        box = again;
+        rect = await again.el.boundingBox().catch(() => null);
+      }
+    }
+    if (!rect) {
+      console.error(`[${i + 1}/${texts.length}] 输入框不可定位，停下`);
+      break;
+    }
     await page.mouse.move(rand(200, 1100), rand(200, 700), { steps: 8 });
     await page.mouse.click(rect.x + rand(10, rect.width - 10), rect.y + rand(4, rect.height - 4));
     await page.keyboard.insertText(t);
     await sleep(rand(300, 900));
 
-    const editorText = () => page.$eval(".public-DraftEditor-content", (el) => el.innerText).catch(() => "");
+    const editorSel = PLATFORM === "xhs" ? ".content-input" : ".public-DraftEditor-content";
+    const editorText = () => page.$eval(editorSel, (el) => el.innerText).catch(() => "");
+    const countNow = async () => {
+      if (!cfg.countEl) return null;
+      const raw = await page.$eval(cfg.countEl[0], (el) => el.innerText || "").catch(() => "");
+      const m = String(raw).match(/(\d+)/);
+      return m ? Number(m[1]) : null;
+    };
+    const beforeCount = await countNow();
 
-    // 实测：提交比固定 1.5s 慢（曾误判失败，5 分钟后编辑器其实已空）。
-    // 改成轮询编辑器是否清空，最多等 SUBMIT_WAIT_SEC 秒，不再固定等一次就判定。
-    await page.keyboard.press("Enter");
+    // 抖音：Enter 提交；小红书：Enter 不提交，必须点「发送」按钮
+    if (PLATFORM === "xhs") {
+      const btn = await firstMatching(page, cfg.submitButton);
+      if (btn) await btn.el.click().catch(() => {});
+      else await page.keyboard.press("Enter");
+    } else {
+      await page.keyboard.press("Enter");
+    }
+
     const pollStart = Date.now();
     let cleared = !(await editorText()).trim();
-    while (!cleared && Date.now() - pollStart < SUBMIT_WAIT_SEC * 1000) {
+    let grew = false;
+    while (Date.now() - pollStart < SUBMIT_WAIT_SEC * 1000) {
       await sleep(400);
       cleared = !(await editorText()).trim();
+      if (beforeCount !== null) {
+        const c = await countNow();
+        grew = c !== null && c > beforeCount;
+        if (grew) break;
+      } else if (cleared) {
+        break;
+      }
     }
     const waitedSec = ((Date.now() - pollStart) / 1000).toFixed(1);
 
