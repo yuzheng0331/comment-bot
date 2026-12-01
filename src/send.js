@@ -410,6 +410,10 @@ async function mountCommentBox(page) {
     }
     await page.mouse.move(rand(200, 1100), rand(200, 700), { steps: 8 });
     await page.mouse.click(rect.x + rand(10, rect.width - 10), rect.y + rand(4, rect.height - 4));
+    // 上一轮失败时可能残留文字，先清空再输入，否则会和新内容叠在一起
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Delete");
+    await sleep(150);
     await page.keyboard.insertText(t);
     await sleep(rand(300, 900));
 
@@ -430,6 +434,29 @@ async function mountCommentBox(page) {
       else await page.keyboard.press("Enter");
     } else {
       await page.keyboard.press("Enter");
+    }
+
+    // Enter 有时只是换行（图文页尤其）：1.2 秒没清空就点发送按钮
+    await sleep(1200);
+    if ((await editorText()).trim()) {
+      // 合成 click 抖音不收，用真实鼠标点发送按钮中心
+      const btnRect = await page
+        .evaluate(() => {
+          const cands = [...document.querySelectorAll("[class*='commentInput-right-ct']")]
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return { x: r.x + r.width / 2, y: r.y + r.height / 2, area: Math.round(r.width) * Math.round(r.height) };
+            })
+            .filter((x) => x.area > 100)
+            .sort((a, b) => a.area - b.area);
+          return cands.length ? { x: Math.round(cands[0].x), y: Math.round(cands[0].y) } : null;
+        })
+        .catch(() => null);
+      if (btnRect) {
+        await page.mouse.click(btnRect.x, btnRect.y);
+        console.log("Enter 未提交，鼠标点了发送按钮");
+      }
+      await sleep(600);
     }
 
     const pollStart = Date.now();
