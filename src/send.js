@@ -324,12 +324,29 @@ async function mountCommentBox(page) {
   // 短链（v.douyin.com/xxx）里没有视频 id，必须用导航后的真实地址；
   // 否则所有短链视频的已发记录都会落到 sent-unknown.txt，跨视频互相串味。
   const resolvedUrl = page.url() || URL_;
+  // 抖音是 /video/<数字>；小红书是 /explore/<24 位十六进制>，旧写法会只截到中间的数字段，
+  // 导致两条不同笔记共用同一个记录文件。
   const postId =
-    (resolvedUrl.match(/video\/(\d{5,})/) || resolvedUrl.match(/(\d{9,})/) || [])[1] || "unknown";
+    (resolvedUrl.match(/video\/(\d{5,})/) ||
+      resolvedUrl.match(/explore\/([0-9a-f]{16,})/) ||
+      resolvedUrl.match(/discovery\/item\/([0-9a-f]{16,})/) ||
+      resolvedUrl.match(/(\d{9,})/) || [])[1] || "unknown";
   const sentFile = path.join(ROOT, "out", `sent-${postId}.txt`);
-  const sentSet = new Set(
-    fs.existsSync(sentFile) ? fs.readFileSync(sentFile, "utf8").split(/\r?\n/).filter(Boolean) : []
-  );
+  // pending：提交前先落盘。崩溃时“已提交但未确认”的那条也在里面，
+  // 启动时并入已发集合 → 宁可漏发一条，也不重复发。
+  const pendingFile = path.join(ROOT, "out", `pending-${postId}.txt`);
+  // 记录文件每行一个 JSON 字符串：评论文本里可能含换行，裸文本按行读写会串行。
+  // 兼容旧文件：解析失败就当裸文本。
+  const readLines = (f) =>
+    fs.existsSync(f)
+      ? fs.readFileSync(f, "utf8").split(/\r?\n/).filter(Boolean).map((l) => {
+          try { return JSON.parse(l); } catch { return l; }
+        })
+      : [];
+  const confirmed = readLines(sentFile);
+  const pending = readLines(pendingFile).filter((x) => !confirmed.includes(x));
+  if (pending.length) console.log(`上次有 ${pending.length} 条提交后未确认，按已发处理（避免重复）`);
+  const sentSet = new Set([...confirmed, ...pending]);
 
   const skipCount = Math.min(SKIP, allTexts.length);
   let recordSkipped = 0;
@@ -426,6 +443,7 @@ async function mountCommentBox(page) {
       return m ? Number(m[1]) : null;
     };
     const beforeCount = await countNow();
+    fs.appendFileSync(path.join(ROOT, "out", `pending-${postId}.txt`), JSON.stringify(t) + "\n");
 
     // 抖音：Enter 提交；小红书：Enter 不提交，必须点「发送」按钮
     if (PLATFORM === "xhs") {
@@ -491,7 +509,7 @@ async function mountCommentBox(page) {
       console.error(`文本：${t}`);
       break;
     }
-    fs.appendFileSync(sentFile, t + "\n");
+    fs.appendFileSync(sentFile, JSON.stringify(t) + "\n");
     console.log(`[${i + 1}/${texts.length}] 已提交（等待 ${waitedSec}s）：${t}`);
     await sleep(1200);
   }
