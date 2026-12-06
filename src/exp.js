@@ -27,7 +27,10 @@ const URL_ = arg("--url");
 const FILE = arg("--file");
 const CDP = arg("--cdp", "http://127.0.0.1:9335");
 const BATCH = Number(arg("--batch", 20));
-const MEDIAN = Number(arg("--median", 20));
+const GAP_MIN = Number(arg("--gap-min", 8));
+const GAP_MAX = Number(arg("--gap-max", 20));
+const IDLE_MIN = Number(arg("--idle-min", 60));
+const IDLE_MAX = Number(arg("--idle-max", 180));
 const MAX = Number(arg("--max", 200));
 
 if (!URL_ || !FILE) {
@@ -56,7 +59,11 @@ function sendBatch() {
       "--url", URL_,
       "--file", FILE,
       "--limit", String(BATCH),
-      "--median-sec", String(MEDIAN),
+      "--burst", "on",
+      "--gap-min", String(GAP_MIN),
+      "--gap-max", String(GAP_MAX),
+      "--idle-min", String(IDLE_MIN),
+      "--idle-max", String(IDLE_MAX),
       "--send",
     ],
     { cwd: ROOT, encoding: "utf8" }
