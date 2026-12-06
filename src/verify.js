@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+/**
+ * 旁观者验证：不登录，读笔记的评论总数，并可选地在评论区里搜指定文本。
+ *
+ * 用法：
+ *   node src/verify.js --url "https://xhslink.cn/o/XXXX"            # 只读评论数
+ *   node src/verify.js --url "..." --probe "这句评论" --probe "那句"  # 顺带找句子
+ *
+ * 关键点：
+ *   - 用一份**全新临时 profile** 启动 Chrome，不带任何登录态——发送号自己看到的计数不算证据。
+ *   - 输出写 out/verify-<笔记id>.log，每行以 `[observer]` 开头，便于和发送端日志区分。
+ */
+
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const { chromium } = require("playwright-core");
+
+const ROOT = path.resolve(__dirname, "..");
+const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+
+function argAll(name) {
+  const out = [];
+  process.argv.forEach((a, i) => {
+    if (a === name && process.argv[i + 1] && !process.argv[i + 1].startsWith("--")) out.push(process.argv[i + 1]);
+  });
+  return out;
+}
+function arg(name, def = null) {
+  const v = argAll(name);
+  return v.length ? v[v.length - 1] : def;
+}
+
+const URL_ = arg("--url");
+const PROBES = argAll("--probe");
+const SETTLE = Number(arg("--settle-sec", 8)) * 1000;
+
+if (!URL_) {
+  console.error("需要 --url <笔记地址>");
+  process.exit(2);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), "xhs-observer-"));
+  const ctx = await chromium.launchPersistentContext(profile, {
+    executablePath: CHROME,
+    headless: true,
+    viewport: { width: 1280, height: 900 },
+  });
+  const page = ctx.pages()[0] || (await ctx.newPage());
+  const result = { url: "", count: null, raw: null, hits: [] };
+
+  try {
+    await page.goto(URL_, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await sleep(SETTLE);
+    // 未登录时可能弹登录框，按 Esc 关掉（不影响读页面）
+    await page.keyboard.press("Escape").catch(() => {});
+    await sleep(800);
+
+    const info = await page.evaluate(() => {
+      const el = document.querySelector(".total");
+      return { raw: el ? el.innerText.trim() : null, url: location.href };
+    });
+    result.url = info.url;
+    result.raw = info.raw;
+    const m = String(info.raw || "").match(/(\d+)/);
+    result.count = m ? Number(m[1]) : null;
+
+    if (PROBES.length) {
+      // 滚动加载更多评论后再找
+      for (let i = 0; i < 6; i++) {
+        await page.mouse.wheel(0, 900);
+        await sleep(600);
+      }
+      const body = await page.evaluate(() => document.body.innerText);
+      result.hits = PROBES.map((t) => ({ text: t, found: body.includes(t) }));
+    }
+  } catch (e) {
+    console.error("读取失败：", e.message.split("\n")[0]);
+  } finally {
+    await ctx.close().catch(() => {});
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+
+  const noteId = (result.url.match(/explore\/([0-9a-f]{16,})/) || [, "unknown"])[1];
+  const logPath = path.join(ROOT, "out", `verify-${noteId}.log`);
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  const line = `[observer] ${new Date().toISOString()} count=${result.count} raw=${JSON.stringify(result.raw)}` +
+    (result.hits.length ? " hits=" + JSON.stringify(result.hits) : "");
+  fs.appendFileSync(logPath, line + "\n");
+
+  console.log(line);
+  if (result.count === null) process.exit(3);
+})().catch((e) => {
+  console.error("出错：", e.message);
+  process.exit(1);
+});

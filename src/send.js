@@ -45,6 +45,14 @@ const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
 // 每 N 条抽查一次外部评论数；连续 2 次不涨就判定被静默丢弃（0 = 关闭）
 const STALL_CHECK = Number(arg("--stall-check", 15));
+// 成簇节奏：真人是「连发几条 → 停一阵」，不是匀速。默认开启。
+const BURST = arg("--burst", "on") !== "off";
+const BURST_MIN = Number(arg("--burst-min", 3));
+const BURST_MAX = Number(arg("--burst-max", 6));
+const GAP_MIN = Number(arg("--gap-min", 2.5));
+const GAP_MAX = Number(arg("--gap-max", 6));
+const IDLE_MIN = Number(arg("--idle-min", 30));
+const IDLE_MAX = Number(arg("--idle-max", 90));
 const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
 // 小红书的评论框/计数和抖音完全不同，就绪判据要跟着平台走
 const XHS_READY_SELECTORS = [".content-input", ".total", "[class*='comment-item']"];
@@ -380,6 +388,7 @@ async function mountCommentBox(page) {
     }
     return true;
   });
+  let burstLeft = 0;
   let lastCount = null;
   let stallHits = 0;
   const texts = afterRecord.slice(0, LIMIT > 0 ? LIMIT : undefined);
@@ -417,7 +426,22 @@ async function mountCommentBox(page) {
   if (MODE === "send") await warmup(ctx, Number(arg("--idle-sec", 8)));
   for (let i = 0; i < texts.length; i++) {
     const t = texts[i];
-    const wait = i === 0 ? 0 : Math.random() < LONGCHANCE ? LONGSEC * 1000 : expDelay(MEAN);
+    // 节奏：成簇（连发 3–6 条、簇间停 30–90 秒），没有簇就退回指数分布
+    let wait;
+    if (i === 0) {
+      wait = 0;
+    } else if (BURST) {
+      if (burstLeft <= 0) {
+        burstLeft = Math.round(rand(BURST_MIN, BURST_MAX));
+        wait = rand(IDLE_MIN, IDLE_MAX) * 1000;
+        if (Math.random() < LONGCHANCE) wait += rand(60000, 240000);
+      } else {
+        wait = rand(GAP_MIN, GAP_MAX) * 1000;
+      }
+      burstLeft -= 1;
+    } else {
+      wait = Math.random() < LONGCHANCE ? LONGSEC * 1000 : expDelay(MEAN);
+    }
     if (MODE === "dry") {
       console.log(`[${i + 1}/${texts.length}] 等 ${Math.round(wait / 1000)}s → ${t}`);
       continue;    }
@@ -455,6 +479,9 @@ async function mountCommentBox(page) {
     await page.keyboard.press("Control+A");
     await page.keyboard.press("Delete");
     await sleep(150);
+    // 真人是一点点敲出来的：按字数给延迟（上限 6 秒），再叠一点随机
+    const typeMs = Math.min(6000, t.length * rand(90, 160));
+    await sleep(typeMs);
     await page.keyboard.insertText(t);
     await sleep(rand(300, 900));
 
