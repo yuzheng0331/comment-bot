@@ -10,3 +10,4 @@
 
 优先级：`CLAUDE.md` > `docs/STATE.md` > 其他。
 | `docs/SURVIVAL.md` | 评论存活记录（发出 vs 7 天后） | 每次刷完追加 |
+| `docs/EXPERIMENTS.md` | 阈值实验记录（单号单笔记上限等） | 每次实验追加 |

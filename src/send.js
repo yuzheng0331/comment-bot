@@ -45,6 +45,8 @@ const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
 // 每 N 条抽查一次外部评论数；连续 2 次不涨就判定被静默丢弃（0 = 关闭）
 const STALL_CHECK = Number(arg("--stall-check", 15));
+// 输入方式：insert = 整段插入（快，但无按键事件）；keys = 逐键输入（更接近真人）
+const TYPE_MODE = arg("--type-mode", "insert");
 // 成簇节奏：真人是「连发几条 → 停一阵」，不是匀速。默认开启。
 const BURST = arg("--burst", "on") !== "off";
 const BURST_MIN = Number(arg("--burst-min", 3));
@@ -470,8 +472,21 @@ async function mountCommentBox(page) {
       }
     }
     if (!rect) {
-      console.error(`[${i + 1}/${texts.length}] 输入框不可定位，停下`);
-      break;
+      // 评论面板可能被折叠了：重新点开占位层再定位一次
+      console.error(`[${i + 1}/${texts.length}] 输入框不可定位，尝试重新挂载`);
+      if (cfg.mountClick) {
+        await page.getByText(cfg.mountClick, { exact: false }).first().click({ timeout: 5000 }).catch(() => {});
+        await sleep(1200);
+      }
+      const retryBox = await firstMatching(page, cfg.commentBox);
+      if (retryBox) {
+        box = retryBox;
+        rect = await retryBox.el.boundingBox().catch(() => null);
+      }
+      if (!rect) {
+        console.error(`[${i + 1}/${texts.length}] 重新挂载后仍不可定位，停下`);
+        break;
+      }
     }
     await page.mouse.move(rand(200, 1100), rand(200, 700), { steps: 8 });
     await page.mouse.click(rect.x + rand(10, rect.width - 10), rect.y + rand(4, rect.height - 4));
@@ -482,7 +497,13 @@ async function mountCommentBox(page) {
     // 真人是一点点敲出来的：按字数给延迟（上限 6 秒），再叠一点随机
     const typeMs = Math.min(6000, t.length * rand(90, 160));
     await sleep(typeMs);
-    await page.keyboard.insertText(t);
+    // insertText 是 CDP 的整段插入：浏览器只看到“整句话突然出现”，没有任何按键事件。
+    // keys 模式逐键敲，会产生真实的 keydown/keypress/keyup 序列（代价是慢一些）。
+    if (TYPE_MODE === "keys") {
+      await page.keyboard.type(t, { delay: rand(45, 120) });
+    } else {
+      await page.keyboard.insertText(t);
+    }
     await sleep(rand(300, 900));
 
     const editorSel = PLATFORM === "xhs" ? ".content-input" : ".public-DraftEditor-content";
@@ -548,8 +569,16 @@ async function mountCommentBox(page) {
       const shot = path.join(ROOT, "out", `after-submit-${Date.now()}.png`);
       await page.screenshot({ path: shot, fullPage: false });
       // 检测是不是弹了人机验证：那种情况下必须把页面留给用户填验证码，不能关掉
+      // 只看“可见”的验证框：登录面板里本来就有这些词，扫全页文本会误判
+      // 精确判据：页面上出现**可见的**验证码输入框才算弹验证。
+      // 扫文本会命中整个 body（页面里到处都有“验证”二字），之前就是这么误判的。
       const needVerify = await page
-        .evaluate(() => /接收短信验证码|获取验证码|为确保是本人操作/.test(document.body.innerText))
+        .evaluate(() =>
+          [...document.querySelectorAll("input")].some((i) => {
+            const r = i.getBoundingClientRect();
+            return r.width > 40 && r.height > 18 && /验证码/.test(i.getAttribute("placeholder") || "");
+          })
+        )
         .catch(() => false);
       // 提交被拦后页面必须留着：用户要在这里扫码/手动发一条来恢复，
       // 关掉页面等于把唯一的操作入口也关掉。

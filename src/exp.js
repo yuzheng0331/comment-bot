@@ -24,6 +24,7 @@ function arg(name, def = null) {
 }
 
 const URL_ = arg("--url");
+const SEND_URL = arg("--send-url", URL_);
 const FILE = arg("--file");
 const CDP = arg("--cdp", "http://127.0.0.1:9335");
 const BATCH = Number(arg("--batch", 20));
@@ -38,10 +39,43 @@ if (!URL_ || !FILE) {
   process.exit(2);
 }
 
+const { spawn } = require("child_process");
+const http = require("http");
+const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+function portUp(port) {
+  return new Promise((resolve) => {
+    const req = http.get({ host: "127.0.0.1", port, path: "/json/version", timeout: 1500 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on("error", () => resolve(false));
+    req.on("timeout", () => { req.destroy(); resolve(false); });
+  });
+}
+
+// Chrome 作为实验进程的子进程启动：实验活着窗口就在，死了也一起结束，不会静默消失
+async function ensureChrome(port, profile) {
+  if (await portUp(port)) return "reused";
+  spawn(CHROME, [
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+  ], { detached: true, stdio: "ignore" }).unref();
+  for (let i = 0; i < 40; i++) {
+    await sleep(500);
+    if (await portUp(port)) return "launched";
+  }
+  throw new Error("Chrome 没起来");
+}
+
 function observerCount() {
-  const out = execFileSync(process.execPath, [path.join(__dirname, "verify.js"), "--url", URL_], {
+  // 匿名访问会被网络风控挡（300012），核验改用登录态；--observe-cdp 指定那个浏览器
+  const observe = arg("--observe-cdp", CDP);
+  const out = execFileSync(process.execPath, [path.join(__dirname, "verify.js"), "--url", URL_, "--cdp", String(observe), "--via", SEND_URL], {
     cwd: ROOT,
     encoding: "utf8",
   });
@@ -56,7 +90,7 @@ function sendBatch() {
       path.join(__dirname, "send.js"),
       "--platform", "xhs",
       "--cdp", CDP,
-      "--url", URL_,
+      "--url", SEND_URL,
       "--file", FILE,
       "--limit", String(BATCH),
       "--burst", "on",
@@ -82,6 +116,10 @@ function sendBatch() {
     fs.appendFileSync(logPath, line + "\n");
   };
 
+  const port = Number((CDP.match(/:(\d+)/) || [])[1] || 0);
+  const profile = arg("--profile", "D:\\comment-bot\\profile-d");
+  if (port) console.log(`chrome: ${await ensureChrome(port, profile)}`);
+
   let baseline = observerCount();
   if (baseline === null) {
     console.error("旁观者读不到评论数，先手动确认链接可匿名访问");
@@ -100,6 +138,12 @@ function sendBatch() {
     const delta = after === null ? null : after - before;
     log(`round=${round} submitted=${r.submitted} total_sent=${sent} observer ${before}->${after} delta=${delta}`);
 
+    if (r.submitted === 0) {
+      // 一条都没发出去 = 技术失败，不能当成“不涨”
+      log(`SEND_FAIL round=${round}: submitted=0，不算 stall，重试下一轮`);
+      await sleep(60000);
+      continue;
+    }
     if (delta === null || delta <= 0) {
       stall++;
       log(`STALL ${stall}: 旁观计数没涨，本批大概率只自己可见`);
