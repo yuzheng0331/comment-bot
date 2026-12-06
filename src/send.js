@@ -43,6 +43,8 @@ const CDP = arg("--cdp", `http://127.0.0.1:${PORT}`);
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
 const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
+// 每 N 条抽查一次外部评论数；连续 2 次不涨就判定被静默丢弃（0 = 关闭）
+const STALL_CHECK = Number(arg("--stall-check", 15));
 const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
 // 小红书的评论框/计数和抖音完全不同，就绪判据要跟着平台走
 const XHS_READY_SELECTORS = [".content-input", ".total", "[class*='comment-item']"];
@@ -166,6 +168,26 @@ async function firstMatching(page, selectors) {
  * 按顺序试选择器，普通 click（不 force）；最后才用评论图标兜底（force / dispatchEvent）。
  * 只在 --probe / --send 调用，--dry-run 不调用这个函数。
  */
+
+/** 另开一页读视频的评论总数；失败返回 null。用于判断“发出去”到底有没有落地。 */
+async function readCommentCount(ctx, url) {
+  const q = await ctx.newPage();
+  try {
+    await q.bringToFront().catch(() => {});
+    await q.goto(url, { waitUntil: "domcontentloaded" });
+    await q.waitForSelector("[data-e2e='feed-comment-icon']", { state: "attached", timeout: 20000 }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500));
+    const raw = await q.$eval("[data-e2e='feed-comment-icon']", (e) => (e.innerText || "").trim()).catch(() => "");
+    const m = raw.match(/^([\d.]+)\s*(万)?$/);
+    if (!m) return null;
+    return m[2] ? Math.round(Number(m[1]) * 10000) : Math.round(Number(m[1]));
+  } catch (_) {
+    return null;
+  } finally {
+    await q.close().catch(() => {});
+  }
+}
+
 async function mountCommentBox(page) {
   // 图文作品（/note/）的评论输入框藏在侧栏的「评论(27)」标签后面，先把它点开。
   // 视频页没有这个标签，匹配不到就自然跳过。用 JS 直接点，避免选择器因重渲染失效。
@@ -358,6 +380,8 @@ async function mountCommentBox(page) {
     }
     return true;
   });
+  let lastCount = null;
+  let stallHits = 0;
   const texts = afterRecord.slice(0, LIMIT > 0 ? LIMIT : undefined);
   console.log(`共 ${allTexts.length} 条 / 记录跳过 ${recordSkipped} 条 / --skip 跳过 ${skipCount} 条 / 本次将发 ${texts.length} 条`);
 
@@ -500,7 +524,9 @@ async function mountCommentBox(page) {
       const needVerify = await page
         .evaluate(() => /接收短信验证码|获取验证码|为确保是本人操作/.test(document.body.innerText))
         .catch(() => false);
-      if (needVerify) {
+      // 提交被拦后页面必须留着：用户要在这里扫码/手动发一条来恢复，
+      // 关掉页面等于把唯一的操作入口也关掉。
+      if (true) {
         keepOpen = true;
         console.error(`[${i + 1}/${texts.length}] 需要短信验证：页面已保留，请在浏览器窗口里完成验证后重跑`);
       } else {
@@ -512,6 +538,27 @@ async function mountCommentBox(page) {
     fs.appendFileSync(sentFile, JSON.stringify(t) + "\n");
     console.log(`[${i + 1}/${texts.length}] 已提交（等待 ${waitedSec}s）：${t}`);
     await sleep(1200);
+
+    // 每 STALL_CHECK 条抽查一次外部计数：如果连续两次不涨，说明评论被静默丢弃，
+    // 继续发只是浪费文本和时间。停下并提示用户扫码验证（验证后计数会恢复）。
+    if (STALL_CHECK > 0 && (i + 1) % STALL_CHECK === 0) {
+      const now = await readCommentCount(ctx, URL_).catch(() => null);
+      if (now !== null) {
+        console.log(`  抽查计数：${now}（上次 ${lastCount === null ? "-" : lastCount}）`);
+        if (lastCount !== null && now <= lastCount) {
+          stallHits += 1;
+          if (stallHits >= 2) {
+            keepOpen = true;
+            console.error(`【停滞】连续两次计数没涨（${lastCount} → ${now}），评论很可能被丢弃。`);
+            console.error(`请在浏览器里完成扫码/短信验证后重新运行；已发 ${i + 1} 条。`);
+            break;
+          }
+        } else {
+          stallHits = 0;
+        }
+        lastCount = now;
+      }
+    }
   }
 
   if (!keepOpen) await page.close();
