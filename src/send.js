@@ -45,8 +45,8 @@ const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
 // 每 N 条抽查一次外部评论数；连续 2 次不涨就判定被静默丢弃（0 = 关闭）
 const STALL_CHECK = Number(arg("--stall-check", 15));
-// 输入方式：insert = 整段插入（快，但无按键事件）；keys = 逐键输入（更接近真人）
-const TYPE_MODE = arg("--type-mode", "insert");
+// 输入方式：keys = 逐键输入（默认，有真实按键事件）；insert = 整段插入（快，但无按键事件，抖音会静默丢弃）
+const TYPE_MODE = arg("--type-mode", "keys");
 // 成簇节奏：真人是「连发几条 → 停一阵」，不是匀速。默认开启。
 const BURST = arg("--burst", "on") !== "off";
 const BURST_MIN = Number(arg("--burst-min", 3));
