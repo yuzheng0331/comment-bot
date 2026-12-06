@@ -484,7 +484,19 @@ async function mountCommentBox(page) {
         rect = await retryBox.el.boundingBox().catch(() => null);
       }
       if (!rect) {
-        console.error(`[${i + 1}/${texts.length}] 重新挂载后仍不可定位，停下`);
+        // 发多了以后面板可能彻底折叠，连占位层都点不出来——整页重载后再挂一次
+        console.log(`[${i + 1}/${texts.length}] 重载页面后重试`);
+        await page.goto(URL_, { waitUntil: "domcontentloaded" }).catch(() => {});
+        await sleep(6000);
+        await mountCommentBox(page).catch(() => {});
+        const reloadBox = await firstMatching(page, cfg.commentBox);
+        if (reloadBox) {
+          box = reloadBox;
+          rect = await reloadBox.el.boundingBox().catch(() => null);
+        }
+      }
+      if (!rect) {
+        console.error(`[${i + 1}/${texts.length}] 重载后仍不可定位，停下`);
         break;
       }
     }
