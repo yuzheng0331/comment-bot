@@ -43,8 +43,9 @@ const CDP = arg("--cdp", `http://127.0.0.1:${PORT}`);
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";
 const WAIT_SEC = Number(arg("--wait-sec", 15));
 const SUBMIT_WAIT_SEC = Number(arg("--submit-wait-sec", 10));
-// 每 N 条抽查一次外部评论数；连续 2 次不涨就判定被静默丢弃（0 = 关闭）
-const STALL_CHECK = Number(arg("--stall-check", 15));
+// 每 N 秒抽查一次外部评论数（按时间，不按条数）；连续 N 次不涨就判定被丢弃（0 = 关闭）
+const STALL_SEC = Number(arg("--stall-sec", 180));
+const STALL_MISSES = Number(arg("--stall-misses", 2));
 // 输入方式：keys = 逐键输入（默认，有真实按键事件）；insert = 整段插入（快，但无按键事件，抖音会静默丢弃）
 const TYPE_MODE = arg("--type-mode", "keys");
 // 成簇节奏：真人是「连发几条 → 停一阵」，不是匀速。默认开启。
@@ -392,6 +393,7 @@ async function mountCommentBox(page) {
   });
   let burstLeft = 0;
   let lastCount = null;
+  let lastCheckAt = Date.now();
   let stallHits = 0;
   const texts = afterRecord.slice(0, LIMIT > 0 ? LIMIT : undefined);
   console.log(`共 ${allTexts.length} 条 / 记录跳过 ${recordSkipped} 条 / --skip 跳过 ${skipCount} 条 / 本次将发 ${texts.length} 条`);
@@ -609,13 +611,14 @@ async function mountCommentBox(page) {
 
     // 每 STALL_CHECK 条抽查一次外部计数：如果连续两次不涨，说明评论被静默丢弃，
     // 继续发只是浪费文本和时间。停下并提示用户扫码验证（验证后计数会恢复）。
-    if (STALL_CHECK > 0 && (i + 1) % STALL_CHECK === 0) {
+    if (STALL_SEC > 0 && Date.now() - lastCheckAt >= STALL_SEC * 1000) {
+      lastCheckAt = Date.now();
       const now = await readCommentCount(ctx, URL_).catch(() => null);
       if (now !== null) {
         console.log(`  抽查计数：${now}（上次 ${lastCount === null ? "-" : lastCount}）`);
         if (lastCount !== null && now <= lastCount) {
           stallHits += 1;
-          if (stallHits >= 2) {
+          if (stallHits >= STALL_MISSES) {
             keepOpen = true;
             console.error(`【停滞】连续两次计数没涨（${lastCount} → ${now}），评论很可能被丢弃。`);
             console.error(`请在浏览器里完成扫码/短信验证后重新运行；已发 ${i + 1} 条。`);
