@@ -55,7 +55,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     page = ctx.pages().find((x) => noteKey && x.url().includes(noteKey)) || null;
     if (page) {
       await page.bringToFront().catch(() => {});
-      await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
     } else {
       page = await ctx.newPage();
       await page.bringToFront().catch(() => {});
@@ -75,8 +74,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     // 复用标签页时已经在目标页，只刷新不重新导航
     const onNote = (URL_.match(/explore\/([0-9a-f]{16,})/) || [])[1];
     const already = onNote && page.url().includes(onNote);
+    // 复用标签页时**不刷新**：小红书刷新会丢 xsec_token 被弹回首页
     if (!already) await page.goto(URL_, { waitUntil: "domcontentloaded", timeout: 45000 });
-    else await page.reload({ waitUntil: "domcontentloaded" }).catch(() => {});
     await sleep(SETTLE);
     // 未登录时可能弹登录框，按 Esc 关掉（不影响读页面）
     await page.keyboard.press("Escape").catch(() => {});

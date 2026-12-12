@@ -50,12 +50,12 @@ const STALL_MISSES = Number(arg("--stall-misses", 2));
 const TYPE_MODE = arg("--type-mode", "keys");
 // 成簇节奏：真人是「连发几条 → 停一阵」，不是匀速。默认开启。
 const BURST = arg("--burst", "on") !== "off";
-const BURST_MIN = Number(arg("--burst-min", 3));
-const BURST_MAX = Number(arg("--burst-max", 6));
-const GAP_MIN = Number(arg("--gap-min", 2.5));
-const GAP_MAX = Number(arg("--gap-max", 6));
-const IDLE_MIN = Number(arg("--idle-min", 30));
-const IDLE_MAX = Number(arg("--idle-max", 90));
+const BURST_MIN = Number(arg("--burst-min", 5));
+const BURST_MAX = Number(arg("--burst-max", 10));
+const GAP_MIN = Number(arg("--gap-min", 3));
+const GAP_MAX = Number(arg("--gap-max", 9));
+const IDLE_MIN = Number(arg("--idle-min", 25));
+const IDLE_MAX = Number(arg("--idle-max", 120));
 const READY_SELECTORS = ["[class*='comment-input']", "[class*='commentInput']", "[data-e2e='comment-item']"];
 // 小红书的评论框/计数和抖音完全不同，就绪判据要跟着平台走
 const XHS_READY_SELECTORS = [".content-input", ".total", "[class*='comment-item']"];
@@ -395,7 +395,15 @@ async function mountCommentBox(page) {
   let lastCount = null;
   let lastCheckAt = Date.now();
   let stallHits = 0;
-  const texts = afterRecord.slice(0, LIMIT > 0 ? LIMIT : undefined);
+  let ordered = afterRecord;
+  if (arg("--shuffle", "on") !== "off") {
+    ordered = afterRecord.slice();
+    for (let i = ordered.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+    }
+  }
+  const texts = ordered.slice(0, LIMIT > 0 ? LIMIT : undefined);
   console.log(`共 ${allTexts.length} 条 / 记录跳过 ${recordSkipped} 条 / --skip 跳过 ${skipCount} 条 / 本次将发 ${texts.length} 条`);
 
   const cfg = CFG[PLATFORM];
@@ -516,7 +524,27 @@ async function mountCommentBox(page) {
     if (TYPE_MODE === "keys") {
       await page.keyboard.type(t, { delay: rand(45, 120) });
     } else {
+      // 提交前先滚两下评论，模拟“看几条再说话”
+    if (arg("--pre-scroll", "off") !== "off") {
+      // wheel 只对鼠标下方的可滚动区域生效：先把指针挪到页面中部，
+      // 否则停在输入框上滚不动（之前就是这么“静默不滚”的）。
+      const before = await page.evaluate(() => Math.round(window.scrollY));
+      await page.mouse.move(rand(500, 800), rand(300, 500));
+      for (let s = 0; s < 2; s++) {
+        await page.mouse.wheel(0, rand(180, 520));
+        await sleep(rand(600, 1600));
+      }
+      const after = await page.evaluate(() => Math.round(window.scrollY));
+      if (i === 0) console.log(`预滚动：${before} → ${after}`);
+    }
+    // 逐字输入：一次性 insertText 是零延迟的，逐字带抖动更像手打
+    if (arg("--type-delay", "on") !== "off") {
+      for (const ch of t) {
+        await page.keyboard.type(ch, { delay: rand(45, 180) });
+      }
+    } else {
       await page.keyboard.insertText(t);
+    }
     }
     await sleep(rand(300, 900));
 
