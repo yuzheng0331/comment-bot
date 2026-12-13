@@ -364,10 +364,12 @@ async function mountCommentBox(page) {
       resolvedUrl.match(/explore\/([0-9a-f]{16,})/) ||
       resolvedUrl.match(/discovery\/item\/([0-9a-f]{16,})/) ||
       resolvedUrl.match(/(\d{9,})/) || [])[1] || "unknown";
-  const sentFile = path.join(ROOT, "out", `sent-${postId}.txt`);
+  // --record-suffix：给一次性实验单独开记录文件，避免历史记录把要重复发的文案整条跳过
+  const REC_SUFFIX = arg("--record-suffix", "");
+  const sentFile = path.join(ROOT, "out", `sent-${postId}${REC_SUFFIX ? "-" + REC_SUFFIX : ""}.txt`);
   // pending：提交前先落盘。崩溃时“已提交但未确认”的那条也在里面，
   // 启动时并入已发集合 → 宁可漏发一条，也不重复发。
-  const pendingFile = path.join(ROOT, "out", `pending-${postId}.txt`);
+  const pendingFile = path.join(ROOT, "out", `pending-${postId}${REC_SUFFIX ? "-" + REC_SUFFIX : ""}.txt`);
   // 记录文件每行一个 JSON 字符串：评论文本里可能含换行，裸文本按行读写会串行。
   // 兼容旧文件：解析失败就当裸文本。
   const readLines = (f) =>
