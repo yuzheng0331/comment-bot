@@ -75,7 +75,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const onNote = (URL_.match(/explore\/([0-9a-f]{16,})/) || [])[1];
     const already = onNote && page.url().includes(onNote);
     // 复用标签页时**不刷新**：小红书刷新会丢 xsec_token 被弹回首页
-    if (!already) await page.goto(URL_, { waitUntil: "domcontentloaded", timeout: 45000 });
+    // 有 --via 就总是重新导航：复用标签页不刷新会读到旧计数（踩过这个坑）
+    const VIA_EARLY = arg("--via");
+    if (VIA_EARLY) {
+      await page.goto(VIA_EARLY, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+    } else if (!already) {
+      await page.goto(URL_, { waitUntil: "domcontentloaded", timeout: 45000 });
+    }
     await sleep(SETTLE);
     // 未登录时可能弹登录框，按 Esc 关掉（不影响读页面）
     await page.keyboard.press("Escape").catch(() => {});

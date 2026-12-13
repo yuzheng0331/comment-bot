@@ -32,6 +32,27 @@ const PLATFORM = arg("--platform", "douyin");
 const FILE = arg("--file");
 const MEAN = Number(arg("--mean-sec", 45));      // 指数分布均值
 const LONGCHANCE = Number(arg("--long-chance", 0.05));
+
+// 旁观者读数：发送号自己的计数不算证据（会被“仅自己可见”骗过）。
+// 给 --observer-cdp 就在开跑前、每 N 条、结束时各读一次，写进日志。
+const OBSERVER_CDP = arg("--observer-cdp", null);
+const OBSERVER_VIA = arg("--observer-via", null);
+const OBS_EVERY = Number(arg("--obs-every", 10));
+function observerCount() {
+  if (!OBSERVER_CDP) return null;
+  try {
+    const out = require("child_process").execFileSync(
+      process.execPath,
+      [path.join(__dirname, "verify.js"), "--url", URL_, "--cdp", String(OBSERVER_CDP), ...(OBSERVER_VIA ? ["--via", String(OBSERVER_VIA)] : [])],
+      { cwd: path.resolve(__dirname, ".."), encoding: "utf8", timeout: 180000 }
+    );
+    const m = out.match(/count=(\d+)/);
+    return m ? Number(m[1]) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
 const LONGSEC = Number(arg("--long-sec", 300));
 const LIMIT = Number(arg("--limit", 0));
 const SKIP = Number(arg("--skip", 0));
@@ -406,6 +427,7 @@ async function mountCommentBox(page) {
     }
   }
   const texts = ordered.slice(0, LIMIT > 0 ? LIMIT : undefined);
+  if (OBSERVER_CDP) console.log(`[observer] 开跑前: ${observerCount()} 条`);
   console.log(`共 ${allTexts.length} 条 / 记录跳过 ${recordSkipped} 条 / --skip 跳过 ${skipCount} 条 / 本次将发 ${texts.length} 条`);
 
   const cfg = CFG[PLATFORM];
@@ -465,6 +487,7 @@ async function mountCommentBox(page) {
     if (i === 0) console.log("前台化：ok");
     // 点输入框的随机位置，不总是正中。提交后页面会重渲染，旧句柄会失效
     // （boundingBox() 返回 null，再取 .x 就崩），所以每轮都重新定位一次。
+    await box.el.scrollIntoViewIfNeeded().catch(() => {});
     let rect = await box.el.boundingBox().catch(() => null);
     if (!rect) {
       const again = await firstMatching(page, cfg.commentBox);
@@ -540,12 +563,26 @@ async function mountCommentBox(page) {
       if (i === 0) console.log(`预滚动：${before} → ${after}`);
     }
     // 逐字输入：一次性 insertText 是零延迟的，逐字带抖动更像手打
-    if (arg("--type-delay", "on") !== "off") {
-      for (const ch of t) {
-        await page.keyboard.type(ch, { delay: rand(45, 180) });
+    const typeOnce = async () => {
+      if (arg("--type-delay", "on") !== "off") {
+        for (const ch of t) await page.keyboard.type(ch, { delay: rand(45, 180) });
+      } else {
+        await page.keyboard.insertText(t);
       }
-    } else {
-      await page.keyboard.insertText(t);
+    };
+    await typeOnce();
+    // 关键校验：字没进到编辑框就绝不算“已提交”——之前空输入框被当成成功，
+    // 一连 15 条全丢，日志还全是“已提交”。
+    let typed = (await editorText()).trim();
+    if (!typed) {
+      await box.el.click().catch(() => {});
+      await sleep(300);
+      await typeOnce();
+      typed = (await editorText()).trim();
+    }
+    if (!typed) {
+      console.error(`[${i + 1}/${texts.length}] 文字没进编辑框，停下（这条不算已发）`);
+      break;
     }
     }
     await sleep(rand(300, 900));
@@ -603,9 +640,8 @@ async function mountCommentBox(page) {
         const c = await countNow();
         grew = c !== null && c > beforeCount;
         if (grew) break;
-      } else if (cleared) {
-        break;
       }
+      if (cleared) break;
     }
     const waitedSec = ((Date.now() - pollStart) / 1000).toFixed(1);
 
@@ -636,6 +672,9 @@ async function mountCommentBox(page) {
       break;
     }
     fs.appendFileSync(sentFile, JSON.stringify(t) + "\n");
+    if (OBSERVER_CDP && OBS_EVERY > 0 && (i + 1) % OBS_EVERY === 0) {
+      console.log(`[observer] 第 ${i + 1} 条后: ${observerCount()} 条`);
+    }
     console.log(`[${i + 1}/${texts.length}] 已提交（等待 ${waitedSec}s）：${t}`);
     await sleep(1200);
 
