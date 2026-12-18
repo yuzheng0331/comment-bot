@@ -141,7 +141,10 @@ foreach ($t in $texts) {
 
   if ($DryRun) { Write-Host "[dry] $t"; continue }
 
-  [DySend2]::Key(0x0D)           # Enter 提交
+  # 中文输入法会吞掉第一次 Enter（确认候选词），所以要按两次
+  [DySend2]::Key(0x0D)
+  Start-Sleep -Milliseconds (Get-Random -Minimum 150 -Maximum 300)
+  [DySend2]::Key(0x0D)
   Start-Sleep -Milliseconds (Get-Random -Minimum 600 -Maximum 1100)
 
   $sent++
