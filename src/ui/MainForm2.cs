@@ -455,7 +455,7 @@ namespace CommentBotUI
             tbUrl.Location = new Point(98, 33);
             tbUrl.Size = new Size(628, 30);
             tbUrl.Font = fontBase;
-            tbUrl.Placeholder = "粘贴抖音视频或小红书笔记链接（前台模式可留空）";
+            tbUrl.Placeholder = "粘贴视频/笔记链接（前台发送可留空；豆包写文案要用）";
             card.Controls.Add(tbUrl);
 
             btnOpen = new NeonButton();
@@ -1139,9 +1139,45 @@ namespace CommentBotUI
         {
             try
             {
-                Process.Start("notepad.exe", Path.Combine(ROOT, @"docs\HANDOVER.md"));
+                string path = Path.Combine(ROOT, @"docs\HANDOVER.md");
+                if (!File.Exists(path)) { Log("找不到 " + path); return; }
+                string text = File.ReadAllText(path, Encoding.UTF8);
+
+                var f = new Form();
+                f.Text = "交接文档 · HANDOVER.md";
+                f.ClientSize = new Size(1000, 720);
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.BackColor = BgWindow; f.ForeColor = TextPrimary; f.Font = fontBase;
+
+                var box = new TextBox();
+                box.Multiline = true; box.ReadOnly = true;
+                box.ScrollBars = ScrollBars.Both; box.WordWrap = true;
+                box.Location = new Point(12, 12);
+                box.Size = new Size(976, 648);
+                box.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+                box.BackColor = BgLog; box.ForeColor = TextLog; box.Font = fontMono;
+                box.Text = text;
+
+                var btnClose = new Button();
+                btnClose.Text = "关闭"; btnClose.Location = new Point(908, 672);
+                btnClose.Size = new Size(80, 32);
+                btnClose.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+                btnClose.Click += delegate { f.Close(); };
+
+                var btnShell = new Button();
+                btnShell.Text = "用系统默认程序打开"; btnShell.Location = new Point(12, 672);
+                btnShell.Size = new Size(170, 32);
+                btnShell.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+                btnShell.Click += delegate
+                {
+                    try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+                    catch (Exception ex) { Log("打开失败: " + ex.Message); }
+                };
+
+                f.Controls.Add(box); f.Controls.Add(btnClose); f.Controls.Add(btnShell);
+                f.ShowDialog(this);
             }
-            catch { }
+            catch (Exception ex) { Log("打开交接文档失败: " + ex.Message); }
         }
 
         private void OnNewAccount(object sender, EventArgs e)
@@ -1342,6 +1378,14 @@ namespace CommentBotUI
         private void OnDoubaoWrite(object sender, EventArgs e)
         {
             string url = tbUrl.Text.Trim();
+            if (string.IsNullOrEmpty(url))
+            {
+                Log("豆包写文案需要内容：请在「目标链接」里粘上视频链接或内容简介。");
+                MessageBox.Show(this,
+                    "请先在「目标链接」里粘上视频链接或内容简介——豆包要靠它来写评论。\r\n前台模式也要填：程序发评论不用它，但豆包写文案要用。",
+                    "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             string prompt =
                 "我在做活动口碑素材整理，请按下面这条视频/笔记文案写 70 条网友会留的留言，每行一条。\r\n" +
                 "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
