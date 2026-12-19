@@ -4,7 +4,7 @@
 #  3) 每 -VerifyEvery 条抽样读回一次，确认没有堆积；发现没清空才补 Enter / 清空
 #  4) 停止：出现 out\os-stop.txt 即退出
 # 用法: powershell -File src\os-send-dy.ps1 -File out\xxx.jsonl -Start 3 -Limit 50 -EveryMs 3500 -InputX 271 -InputY 808 -WindowMatch '\u6296\u97f3'
-param(
+param( [string]$ProfileDir = 'profile-b', 
   [string]$File,
   [int]$Limit = 0,
   [int]$Start = 0,
@@ -74,6 +74,37 @@ public static class DySend2 {
 "@
 
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
+function Get-InputCenter($hwnd) {
+  # 用 UIA 找评论输入框（ComboBox），返回屏幕逻辑坐标；找不到返回 $null
+  try {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
+    $els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    foreach ($e in $els) {
+      $r = $e.Current.BoundingRectangle
+      if ($r.Width -gt 50 -and $r.Height -gt 10) {
+        # UIA 的 BoundingRectangle 是物理像素（本进程加载 UIA 后即 DPI 感知，SetCursorPos 也用同一空间）
+        return @{ x = [int]($r.X + $r.Width/2); y = [int]($r.Y + $r.Height/2); w = [int]$r.Width }
+      }
+    }
+  } catch { }
+  return $null
+}
+
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class KeyState {
+  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
+}
+"@
+function Test-StopKey() {
+  # F12 停止
+  return ([KeyState]::GetAsyncKeyState(0x7B) -ne 0)
+}
 if (-not $File) { throw "需要 -File" }
 
 $texts = @()
@@ -87,9 +118,13 @@ foreach ($line in Get-Content $File -Encoding UTF8) {
 if ($Start -gt 0) { $texts = $texts[$Start..($texts.Count - 1)] }
 if ($Limit -gt 0) { $texts = $texts | Select-Object -First $Limit }
 
-$p = Get-Process chrome -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $WindowMatch } |
-  Select-Object -First 1
+$all = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+$p = $null
+foreach ($c in $all) {
+  $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.Id)" -ErrorAction SilentlyContinue).CommandLine
+  if ($cl -and $cl -like "*$ProfileDir*") { $p = $c; break }
+}
+if (-not $p) { $p = $all | Where-Object { $_.MainWindowTitle -match $WindowMatch } | Select-Object -First 1 }
 if (-not $p) { throw "没找到窗口 ($WindowMatch)" }
 
 $r = New-Object DySend2+RECT
@@ -104,6 +139,7 @@ $fail = 0
 $sinceVerify = 0
 
 foreach ($t in $texts) {
+  if (Test-StopKey) { Write-Host "F12 停止（已发 $sent）"; break }
   if (Test-Path $stopFile) { Write-Host "发现停止文件，退出（已发 $sent）"; break }
 
   if ($doVerify) {
@@ -131,7 +167,9 @@ foreach ($t in $texts) {
   [void][DySend2]::SetCursorPos($parkX, $parkY)
   Start-Sleep -Milliseconds (Get-Random -Minimum 120 -Maximum 320)
 
-  [DySend2]::Click($InputX + (Get-Random -Minimum -4 -Maximum 5), $InputY + (Get-Random -Minimum -3 -Maximum 4))
+  $pt = Get-InputCenter $p.MainWindowHandle
+  if ($pt) { $cx = $pt.x; $cy = $pt.y } else { $cx = $InputX; $cy = $InputY }
+  [DySend2]::Click($cx + (Get-Random -Minimum -4 -Maximum 5), $cy + (Get-Random -Minimum -3 -Maximum 4))
   Start-Sleep -Milliseconds (Get-Random -Minimum 140 -Maximum 320)
 
   Set-Clipboard -Value $t

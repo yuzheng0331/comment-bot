@@ -1,5 +1,5 @@
 ﻿# OS 级单键：-Key Backspace|Enter|Delete|Escape
-param([string]$Key = "Backspace", [string]$TitlePattern = '\u6296\u97f3')
+param( [string]$ProfileDir = 'profile-b', [string]$Key = "Backspace", [string]$TitlePattern = '\u6296\u97f3')
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;

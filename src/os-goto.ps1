@@ -1,5 +1,5 @@
 ﻿# OS 级：激活指定 Chrome 窗口 → Ctrl+L → 粘贴 URL → 回车
-param(
+param( [string]$ProfileDir = 'profile-b', 
   [Parameter(Mandatory=$true)][string]$Url,
   [string]$TitlePattern = '\u6296\u97f3'
 )
@@ -22,9 +22,13 @@ public static class OsGoto {
   }
 }
 "@
-$p = Get-Process chrome -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $TitlePattern } |
-  Select-Object -First 1
+$all = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+$p = $null
+foreach ($c in $all) {
+  $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.Id)" -ErrorAction SilentlyContinue).CommandLine
+  if ($cl -and $cl -like "*$ProfileDir*") { $p = $c; break }
+}
+if (-not $p) { $p = $all | Where-Object { $_.MainWindowTitle -match $WindowMatch } | Select-Object -First 1 }
 if (-not $p) { Write-Host "no window"; exit 1 }
 [void][OsGoto]::ShowWindow($p.MainWindowHandle, 9)
 [void][OsGoto]::SetForegroundWindow($p.MainWindowHandle)

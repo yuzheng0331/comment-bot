@@ -1,5 +1,5 @@
-# 诊断：激活窗口后，前台句柄是不是它、光标位置、该坐标下的窗口
-param([int]$X = 460, [int]$Y = 847, [string]$TitlePattern = '\u6296\u97f3')
+﻿# 诊断：激活窗口后，前台句柄是不是它、光标位置、该坐标下的窗口
+param( [string]$ProfileDir = 'profile-b', [int]$X = 460, [int]$Y = 847, [string]$TitlePattern = '\u6296\u97f3')
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;

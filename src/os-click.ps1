@@ -1,6 +1,6 @@
-# OS 级真实鼠标点击：激活匹配窗口后，在给定屏幕坐标点击（逻辑像素）
+﻿# OS 级真实鼠标点击：激活匹配窗口后，在给定屏幕坐标点击（逻辑像素）
 # 用法: powershell -File src\os-click.ps1 -TitlePattern '\u6296\u97f3' -X 460 -Y 847
-param(
+param( [string]$ProfileDir = 'profile-b', 
   [string]$TitlePattern = '\u6296\u97f3',
   [int]$X = 0,
   [int]$Y = 0,
@@ -28,9 +28,13 @@ public static class OsClick {
 "@
 
 if (-not $NoActivate) {
-  $p = Get-Process chrome -ErrorAction SilentlyContinue |
-    Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $TitlePattern } |
-    Select-Object -First 1
+  $all = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+$p = $null
+foreach ($c in $all) {
+  $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.Id)" -ErrorAction SilentlyContinue).CommandLine
+  if ($cl -and $cl -like "*$ProfileDir*") { $p = $c; break }
+}
+if (-not $p) { $p = $all | Where-Object { $_.MainWindowTitle -match $WindowMatch } | Select-Object -First 1 }
   if (-not $p) { Write-Host "no window matching $TitlePattern"; exit 1 }
   [void][OsClick]::ShowWindow($p.MainWindowHandle, 9)
   [void][OsClick]::SetForegroundWindow($p.MainWindowHandle)

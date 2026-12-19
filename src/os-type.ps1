@@ -1,6 +1,6 @@
-# OS 级：激活窗口 → 把文本放进剪贴板 → Ctrl+V 粘贴
+﻿# OS 级：激活窗口 → 把文本放进剪贴板 → Ctrl+V 粘贴
 # 用法: powershell -File src\os-type.ps1 -Text "..." [-Enter]
-param(
+param( [string]$ProfileDir = 'profile-b', 
   [string]$Text = "",
   [switch]$Enter,
   [string]$TitlePattern = '\u6296\u97f3'
@@ -26,9 +26,13 @@ public static class OsType {
 }
 "@
 
-$p = Get-Process chrome -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $TitlePattern } |
-  Select-Object -First 1
+$all = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+$p = $null
+foreach ($c in $all) {
+  $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.Id)" -ErrorAction SilentlyContinue).CommandLine
+  if ($cl -and $cl -like "*$ProfileDir*") { $p = $c; break }
+}
+if (-not $p) { $p = $all | Where-Object { $_.MainWindowTitle -match $WindowMatch } | Select-Object -First 1 }
 if (-not $p) { Write-Host "no window"; exit 1 }
 [void][OsType]::ShowWindow($p.MainWindowHandle, 9)
 [void][OsType]::SetForegroundWindow($p.MainWindowHandle)
