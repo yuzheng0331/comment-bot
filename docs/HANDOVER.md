@@ -208,3 +208,27 @@ node src\watch.js --url "https://v.douyin.com/XXXX/" --port 9345 --once
 
 
 > 「交接文档」按钮 = 程序内弹出文档查看器（这台机器的 notepad 缺 Microsoft.UI.Windowing.Core.dll 打不开）。
+
+## 10. 分发（2026-12-19 晚）
+
+**exe 不能单独发**。`启动器.exe` 只是界面壳，它要调 `src\` 里的脚本。要发就发**整个文件夹**（压缩包）：
+
+```
+comment-bot/
+├─ 启动器.exe        ← 双击
+├─ src/              ← 脚本（必需）
+├─ docs/             ← 文档（交接文档按钮要读它）
+├─ node_modules/     ← playwright-core（后台 CDP 模式需要）
+└─ （可选）tools/node/ ← 便携版 Node（没有也行，界面会帮你装）
+```
+
+- 路径已改成 **exe 所在目录**（`ROOT = Application.ExecutablePath 的目录`）——整个文件夹放哪都行，不用再改代码。
+- 运行环境：Windows 10/11 + Chrome。`启动器.exe` 用系统自带的 .NET Framework 4.x（不用装）。
+- **前台 OS 模式不需要 Node**；后台 CDP 模式要 Node（界面顶部那行会自动扫/一键装便携版）。
+- 图标：`src\ui\app.ico` 取自《绝区零》妄想天使·南宫羽官方立绘（裁头，16–256 多尺寸）；版权属于 miHoYo。
+- `build-ui.ps1` 现在编译 `src\ui\MainForm2.cs` 并带图标。
+
+首次使用的三步：
+1. 点「＋ 新账号」→ 输名字 → 在弹出的 Chrome 窗口里**扫码登录**（一个 profile 一个号）。
+2. 前台模式：用该 profile 打开目标视频/笔记页，**点开评论区**。
+3. 「豆包写文案」首次会打开 `profile-doubao`，**扫码登录豆包**，然后再点一次。

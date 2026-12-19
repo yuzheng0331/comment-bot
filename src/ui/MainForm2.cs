@@ -84,7 +84,7 @@ namespace CommentBotUI
         // ============================================================
         // 业务字段
         // ============================================================
-        private readonly string ROOT = @"D:\comment-bot";
+        private readonly string ROOT = System.IO.Path.GetDirectoryName(Application.ExecutablePath);
 
         private readonly Font fontTitle;
         private readonly Font fontSubtitle;
