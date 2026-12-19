@@ -109,6 +109,7 @@ namespace CommentBotUI
         private DarkTextBox tbUrl;
         private NeonButton btnOpen;
         private DarkTextBox tbFile;
+        private NeonButton btnDoubao;
         private NeonButton btnBrowse;
 
         private DarkNumericBox numCount;
@@ -130,17 +131,39 @@ namespace CommentBotUI
         private bool nodeInSystemPath;
         private System.Windows.Forms.Timer timer;
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+
+        void ApplyDpiScale()
+        {
+            try
+            {
+                using (var g = CreateGraphics())
+                {
+                    float s = g.DpiX / 96f;
+                    if (s > 1.02f)
+                    {
+                        SuspendLayout();
+                        Scale(new SizeF(s, s));
+                        ClientSize = new Size((int)Math.Round(900 * s), (int)Math.Round(640 * s));
+                        ResumeLayout(true);
+                    }
+                }
+            }
+            catch { }
+        }
+
         public MainForm()
         {
-            fontTitle      = new Font("Microsoft YaHei", 16f, FontStyle.Bold);
-            fontSubtitle   = new Font("Microsoft YaHei", 8.75f, FontStyle.Regular);
-            fontSection    = new Font("Microsoft YaHei", 8.75f, FontStyle.Bold);
-            fontBase       = new Font("Microsoft YaHei", 9.25f, FontStyle.Regular);
-            fontLabel      = new Font("Microsoft YaHei", 8.5f, FontStyle.Regular);
-            fontButton     = new Font("Microsoft YaHei", 9f, FontStyle.Regular);
-            fontButtonBold = new Font("Microsoft YaHei", 10.25f, FontStyle.Bold);
-            fontBadge      = new Font("Consolas", 8f, FontStyle.Bold);
-            fontKeycap     = new Font("Consolas", 8f, FontStyle.Bold);
+            fontTitle      = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
+            fontSubtitle   = new Font("Microsoft YaHei UI", 8.75f, FontStyle.Regular);
+            fontSection    = new Font("Microsoft YaHei UI", 8.75f, FontStyle.Bold);
+            fontBase       = new Font("Microsoft YaHei UI", 9.25f, FontStyle.Regular);
+            fontLabel      = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
+            fontButton     = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular);
+            fontButtonBold = new Font("Microsoft YaHei UI", 10.25f, FontStyle.Bold);
+            fontBadge      = new Font("Bahnschrift", 8f, FontStyle.Bold);
+            fontKeycap     = new Font("Bahnschrift", 8f, FontStyle.Bold);
             fontMono       = new Font("Consolas", 9.25f, FontStyle.Regular);
 
             tip = new ToolTip();
@@ -155,6 +178,7 @@ namespace CommentBotUI
             BuildActionBar();
             BuildLogCard();
             WireEvents();
+            ApplyDpiScale();
 
             Log("评论助手就绪。步骤：平台 → 模式 → 账号 → 粘贴链接 → 选文案 → 填条数 → 开始。");
             Log("前台模式：需先把该账号窗口打开并点开评论面板；程序会自动找输入框，不用填坐标。");
@@ -338,7 +362,7 @@ namespace CommentBotUI
             card.Controls.Add(CreateRowLabel("文案文件", 16, 76, 76));
             tbFile = new DarkTextBox();
             tbFile.Location = new Point(98, 71);
-            tbFile.Size = new Size(628, 30);
+            tbFile.Size = new Size(470, 30);
             tbFile.Font = fontBase;
             tbFile.Placeholder = "选择评论话术文件（.jsonl / .txt）…";
             card.Controls.Add(tbFile);
@@ -347,9 +371,17 @@ namespace CommentBotUI
             btnBrowse.Text = "浏览…";
             btnBrowse.Font = fontButton;
             btnBrowse.Style = NeonButtonStyle.GhostViolet;
-            btnBrowse.Location = new Point(736, 71);
+            btnBrowse.Location = new Point(580, 71);
             btnBrowse.Size = new Size(100, 30);
             card.Controls.Add(btnBrowse);
+
+            btnDoubao = new NeonButton();
+            btnDoubao.Text = "豆包写文案";
+            btnDoubao.Font = fontButton;
+            btnDoubao.Style = NeonButtonStyle.CyanAccent;
+            btnDoubao.Location = new Point(688, 71);
+            btnDoubao.Size = new Size(148, 30);
+            card.Controls.Add(btnDoubao);
 
             // Row 3: 条数 / 前台 ms/条 / 后台 秒/条
             card.Controls.Add(CreateRowLabel("条数", 16, 124, 76));
@@ -469,6 +501,7 @@ namespace CommentBotUI
             btnDoc.Click += OnOpenDoc;
             btnNew.Click += OnNewAccount;
             btnOpen.Click += OnOpenWindow;
+            btnDoubao.Click += OnDoubaoWrite;
             btnBrowse.Click += OnBrowseFile;
 
             timer = new System.Windows.Forms.Timer();
@@ -1057,6 +1090,98 @@ namespace CommentBotUI
             statusPill.SetState("运行中 · F12 停止", AccentPink);
         }
 
+
+        private static string JsonEscape(string s)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in s)
+            {
+                switch (c)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 32) sb.Append("\\u" + ((int)c).ToString("x4"));
+                        else sb.Append(c);
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private void OnDoubaoWrite(object sender, EventArgs e)
+        {
+            string url = tbUrl.Text.Trim();
+            string prompt =
+                "根据下面这条内容写 70 条真实用户评论，每行一条。\r\n" +
+                "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
+                "不要 emoji、不要编号、不要引号、不要重复句式。\r\n" +
+                "内容：\r\n" + (string.IsNullOrEmpty(url) ? "（把视频链接或内容简介粘在这里）" : url);
+
+            try { Clipboard.SetText(prompt); } catch { }
+            try { Process.Start("https://www.doubao.com/chat/"); } catch { }
+
+            var f = new Form();
+            f.Text = "豆包写文案";
+            f.Size = new Size(720, 540);
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.BackColor = BgWindow; f.ForeColor = TextPrimary; f.Font = fontBase;
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.MaximizeBox = false;
+
+            var lbl = new Label();
+            lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
+            lbl.AutoSize = false; lbl.Size = new Size(660, 44); lbl.Location = new Point(16, 12);
+            lbl.ForeColor = TextSecondary;
+
+            var box = new TextBox();
+            box.Multiline = true; box.ScrollBars = ScrollBars.Vertical;
+            box.Location = new Point(16, 62); box.Size = new Size(670, 370);
+            box.BackColor = BgCardTop; box.ForeColor = TextPrimary; box.BorderStyle = BorderStyle.FixedSingle;
+            box.Font = fontMono;
+
+            var ok = new Button();
+            ok.Text = "生成文案"; ok.Location = new Point(500, 450); ok.Size = new Size(110, 34);
+            ok.BackColor = AccentPink; ok.ForeColor = TextOnNeon; ok.FlatStyle = FlatStyle.Flat; ok.FlatAppearance.BorderSize = 0;
+            var cancel = new Button();
+            cancel.Text = "取消"; cancel.Location = new Point(620, 450); cancel.Size = new Size(66, 34);
+            cancel.BackColor = BgCardTop; cancel.ForeColor = TextPrimary; cancel.FlatStyle = FlatStyle.Flat;
+
+            f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
+            ok.Click += delegate
+            {
+                string raw = box.Text ?? "";
+                var lines = raw.Replace("\r", "").Split('\n');
+                var keep = new List<string>();
+                foreach (var l0 in lines)
+                {
+                    string l = (l0 ?? "").Trim();
+                    if (l.Length == 0) continue;
+                    l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
+                    if (l.Length == 0) continue;
+                    keep.Add(l);
+                }
+                var seen = new HashSet<string>();
+                var uniq = new List<string>();
+                foreach (var k in keep) if (seen.Add(k)) uniq.Add(k);
+                if (uniq.Count == 0) { Log("豆包返回里没有可用行"); return; }
+
+                Directory.CreateDirectory(Path.Combine(ROOT, "out"));
+                string path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
+                var sb = new StringBuilder();
+                foreach (var u in uniq) sb.AppendLine("{\"text\":\"" + JsonEscape(u) + "\"}");
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                tbFile.Text = path;
+                Log("文案已生成：" + uniq.Count + " 条 → " + path);
+                f.Close();
+            };
+            cancel.Click += delegate { f.Close(); };
+            f.ShowDialog(this);
+        }
+
         private void OnStop(object sender, EventArgs e)
         {
             try { File.WriteAllText(Path.Combine(ROOT, @"out\os-stop.txt"), "stop"); } catch { }
@@ -1176,6 +1301,7 @@ namespace CommentBotUI
         [STAThread]
         static void Main()
         {
+            try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
@@ -1411,7 +1537,7 @@ namespace CommentBotUI
                 g.FillPath(tagBg, tagPath);
                 g.DrawPath(tagPen, tagPath);
             }
-            using (Font tagFont = new Font("Microsoft YaHei", 7.75f, FontStyle.Bold))
+            using (Font tagFont = new Font("Microsoft YaHei UI", 7.75f, FontStyle.Bold))
             {
                 TextRenderer.DrawText(
                     g, "运行环境", tagFont, Rectangle.Round(tagRect), MainForm.TextSecondary,
