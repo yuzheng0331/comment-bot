@@ -1366,14 +1366,52 @@ namespace CommentBotUI
             catch (Exception ex) { Log("打开豆包窗口失败: " + ex.Message); }
         }
 
-        private bool TryDoubaoAuto(string promptText)
+        private string BuildDoubaoPrompt(string url, int n)
+        {
+            return "我在做活动口碑素材整理，请按下面这条视频/笔记文案写 " + n + " 条网友会留的留言，每行一条。\r\n" +
+                   "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
+                   "不要 emoji、不要编号、不要引号、不要重复句式。\r\n" +
+                   "内容：\r\n" + url;
+        }
+
+        private string FindPython()
+        {
+            string[] cands = new string[]
+            {
+                Path.Combine(ROOT, @"tools\python\python.exe"),
+                @"C:\Python314\python.exe",
+                @"C:\Python313\python.exe",
+                @"C:\Python312\python.exe"
+            };
+            for (int i = 0; i < cands.Length; i++) if (File.Exists(cands[i])) return cands[i];
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("python.exe", "--version");
+                psi.UseShellExecute = false; psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+                using (Process p = Process.Start(psi))
+                {
+                    string s = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                    p.WaitForExit(5000);
+                    if (s.IndexOf("Python", StringComparison.OrdinalIgnoreCase) >= 0) return "python.exe";
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool IsMetaLine(string l)
+        {
+            if (l.Contains("统计") || l.Contains("说明：") || l.Contains("按要求")) return true;
+            if (l.Length > 2 && (l[0] == '（' || l[0] == '(') && (l[l.Length - 1] == '）' || l[l.Length - 1] == ')')) return true;
+            return false;
+        }
+
+        private bool TryDoubaoAuto(string url, int target)
         {
             try
             {
                 Directory.CreateDirectory(Path.Combine(ROOT, "out"));
-                string promptPath = Path.Combine(ROOT, @"out\prompt-auto.txt");
-                File.WriteAllText(promptPath, promptText, new UTF8Encoding(false));
-
                 if (!PortAlive(9333))
                 {
                     string dir = Path.Combine(ROOT, "profile-doubao");
@@ -1390,53 +1428,95 @@ namespace CommentBotUI
 
                 string nodeExe = (!nodeInSystemPath && !string.IsNullOrEmpty(detectedNodePath) && File.Exists(detectedNodePath))
                     ? ("\"" + detectedNodePath + "\"") : "node";
-                string outTxt = Path.Combine(ROOT, @"out\doubao-auto.txt");
-                try { if (File.Exists(outTxt)) File.Delete(outTxt); } catch { }
+                string promptPath = Path.Combine(ROOT, @"out\prompt-auto.txt");
 
-                Log("正在让豆包生成（最多 ~3 分钟）…");
-                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
-                    "-NoProfile -ExecutionPolicy Bypass -Command \"Set-Location '" + ROOT + "'; & " + nodeExe +
-                    " src\\gen-doubao.js --cdp http://127.0.0.1:9333 --prompt out\\prompt-auto.txt --out out\\doubao-auto.txt *> out\\doubao-auto.log\"");
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                using (Process p = Process.Start(psi))
-                {
-                    p.WaitForExit(240000);
-                }
-
-                string autoLog = Path.Combine(ROOT, @"out\doubao-auto.log");
-                if (File.Exists(autoLog))
-                {
-                    string lt = File.ReadAllText(autoLog, Encoding.UTF8);
-                    if (lt.Contains("NOT_LOGGED_IN"))
-                    {
-                        doubaoNeedLogin = true;
-                        OpenDoubaoWindow();
-                        Log("豆包未登录。请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」");
-                        MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录：页面右上角有「登录」按钮。然后再点一次「豆包写文案」。\r\n（只需登一次；登录态存在 profile-doubao 目录里。不要用别的浏览器登录）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        return false;
-                    }
-                }
-                if (!File.Exists(outTxt)) { Log("豆包自动化没产出（看 out\\doubao-auto.log），转手工粘贴。"); return false; }
-
+                var collected = new List<string>();
                 var seen = new HashSet<string>();
-                var uniq = new List<string>();
-                foreach (var l0 in File.ReadAllLines(outTxt, Encoding.UTF8))
+                int maxRounds = 5;
+                for (int round = 1; round <= maxRounds && collected.Count < target; round++)
                 {
-                    string l = (l0 ?? "").Trim();
-                    if (l.Length == 0) continue;
-                    l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
-                    if (l.Length == 0) continue;
-                    if (seen.Add(l)) uniq.Add(l);
-                }
-                if (uniq.Count < 5) { Log("豆包产出太少（" + uniq.Count + " 条），转手工粘贴。"); return false; }
+                    File.WriteAllText(promptPath, BuildDoubaoPrompt(url, target), new UTF8Encoding(false));
+                    string outTxt = Path.Combine(ROOT, "out", "doubao-auto-" + round + ".txt");
+                    try { if (File.Exists(outTxt)) File.Delete(outTxt); } catch { }
 
-                string path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
-                var sb = new StringBuilder();
-                foreach (var u in uniq) sb.AppendLine("{\"text\":\"" + JsonEscape(u) + "\"}");
-                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                    Log("豆包生成第 " + round + " 轮（目标 " + target + " 条，已收 " + collected.Count + "）…");
+                    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
+                        "-NoProfile -ExecutionPolicy Bypass -Command \"Set-Location '" + ROOT + "'; & " + nodeExe +
+                        " src\\gen-doubao.js --cdp http://127.0.0.1:9333 --prompt out\\prompt-auto.txt --out out\\doubao-auto-" + round + ".txt *> out\\doubao-auto.log\"");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    using (Process p = Process.Start(psi)) { p.WaitForExit(240000); }
+
+                    string autoLog = Path.Combine(ROOT, @"out\doubao-auto.log");
+                    if (File.Exists(autoLog))
+                    {
+                        string lt = File.ReadAllText(autoLog, Encoding.UTF8);
+                        if (lt.Contains("NOT_LOGGED_IN"))
+                        {
+                            doubaoNeedLogin = true;
+                            OpenDoubaoWindow();
+                            Log("豆包未登录。请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」");
+                            MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录：页面右上角有「登录」按钮。然后再点一次「豆包写文案」。\r\n（只需登一次；登录态存在 profile-doubao 目录里。不要用别的浏览器登录）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            return false;
+                        }
+                    }
+                    if (!File.Exists(outTxt)) { Log("第 " + round + " 轮豆包没产出（看 out\\doubao-auto.log）"); continue; }
+
+                    foreach (var l0 in File.ReadAllLines(outTxt, Encoding.UTF8))
+                    {
+                        string l = (l0 ?? "").Trim();
+                        if (l.Length == 0) continue;
+                        l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
+                        if (l.Length < 3 || IsMetaLine(l)) continue;
+                        if (seen.Add(l)) collected.Add(l);
+                    }
+                    Log("第 " + round + " 轮后累计 " + collected.Count + "/" + target + " 条");
+                }
+
+                if (collected.Count == 0) { Log("豆包产出太少，转手工粘贴。"); return false; }
+
+                string path = null;
+                string py = FindPython();
+                if (py != null)
+                {
+                    string merged = Path.Combine(ROOT, @"out\doubao-merged.txt");
+                    File.WriteAllLines(merged, collected.ToArray(), new UTF8Encoding(false));
+                    ProcessStartInfo gp = new ProcessStartInfo(py, "src\\gen.py --from-file out\\doubao-merged.txt --count " + target);
+                    gp.WorkingDirectory = ROOT;
+                    gp.UseShellExecute = false;
+                    gp.CreateNoWindow = true;
+                    gp.RedirectStandardOutput = true;
+                    gp.RedirectStandardError = true;
+                    using (Process p = Process.Start(gp))
+                    {
+                        string so = p.StandardOutput.ReadToEnd();
+                        string se = p.StandardError.ReadToEnd();
+                        p.WaitForExit(120000);
+                        foreach (var ln in (so + "\n" + se).Replace("\r", "").Split('\n'))
+                        {
+                            string s = ln.Trim();
+                            if (s.StartsWith("写入 "))
+                            {
+                                string cand = s.Substring(3).Trim();
+                                if (!Path.IsPathRooted(cand)) cand = Path.Combine(ROOT, cand);
+                                if (File.Exists(cand)) path = cand;
+                            }
+                        }
+                    }
+                    if (path == null) Log("gen.py 没给出输出路径，退回简单处理");
+                }
+                else Log("没找到 Python：跳过 gen.py（不加工），直接写 jsonl");
+
+                if (path == null)
+                {
+                    path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
+                    var sb = new StringBuilder();
+                    foreach (var u in collected) { if (sb.Length > 0) sb.AppendLine(); sb.Append("{\"text\":\"" + JsonEscape(u) + "\"}"); }
+                    File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                }
+
                 tbFile.Text = path;
-                Log("豆包自动生成：" + uniq.Count + " 条 → " + path);
+                Log("文案已生成（目标 " + target + " 条）→ " + path);
                 return true;
             }
             catch (Exception ex)
@@ -1457,13 +1537,9 @@ namespace CommentBotUI
                     "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
-            string prompt =
-                "我在做活动口碑素材整理，请按下面这条视频/笔记文案写 70 条网友会留的留言，每行一条。\r\n" +
-                "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
-                "不要 emoji、不要编号、不要引号、不要重复句式。\r\n" +
-                "内容：\r\n" + (string.IsNullOrEmpty(url) ? "（把视频链接或内容简介粘在这里）" : url);
-
-            if (TryDoubaoAuto(prompt)) return;
+            int dTarget = (int)numCount.Value; if (dTarget <= 0) dTarget = 50;
+            string prompt = BuildDoubaoPrompt(url, dTarget);
+            if (TryDoubaoAuto(url, dTarget)) return;
             if (doubaoNeedLogin) { doubaoNeedLogin = false; return; }
 
             try { Clipboard.SetText(prompt); } catch { }
