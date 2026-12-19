@@ -1349,6 +1349,23 @@ namespace CommentBotUI
         }
 
 
+        private bool doubaoNeedLogin;
+
+
+        private void OpenDoubaoWindow()
+        {
+            try
+            {
+                if (!PortAlive(9333))
+                {
+                    string dir = Path.Combine(ROOT, "profile-doubao");
+                    Process.Start(ChromeExe(), "--remote-debugging-port=9333 --user-data-dir=\"" + dir + "\" --no-first-run --no-default-browser-check --new-window https://www.doubao.com/chat/");
+                    for (int i = 0; i < 20 && !PortAlive(9333); i++) System.Threading.Thread.Sleep(500);
+                }
+            }
+            catch (Exception ex) { Log("打开豆包窗口失败: " + ex.Message); }
+        }
+
         private bool TryDoubaoAuto(string promptText)
         {
             try
@@ -1393,8 +1410,10 @@ namespace CommentBotUI
                     string lt = File.ReadAllText(autoLog, Encoding.UTF8);
                     if (lt.Contains("NOT_LOGGED_IN"))
                     {
-                        Log("豆包未登录。请在弹出的豆包窗口里扫码登录，然后再点一次「豆包写文案」");
-                        MessageBox.Show(this, "豆包还没登录～\r\n请在弹出的豆包窗口里扫码登录，然后再点一次「豆包写文案」。", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        doubaoNeedLogin = true;
+                        OpenDoubaoWindow();
+                        Log("豆包未登录。请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」");
+                        MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」。\r\n（不要用别的浏览器登录，登录态在 profile-doubao 里）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return false;
                     }
                 }
@@ -1445,9 +1464,10 @@ namespace CommentBotUI
                 "内容：\r\n" + (string.IsNullOrEmpty(url) ? "（把视频链接或内容简介粘在这里）" : url);
 
             if (TryDoubaoAuto(prompt)) return;
+            if (doubaoNeedLogin) { doubaoNeedLogin = false; return; }
 
             try { Clipboard.SetText(prompt); } catch { }
-            try { Process.Start("https://www.doubao.com/chat/"); } catch { }
+            OpenDoubaoWindow();
 
             using (Form f = new Form())
             {
@@ -1470,7 +1490,7 @@ namespace CommentBotUI
                 };
 
                 Label lbl = new Label();
-                lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。如果显示未登录，请先扫码登录。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
+                lbl.Text = "提示词已复制到剪贴板，豆包已在专用窗口（profile-doubao）打开。如果显示未登录，请扫码登录。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
                 lbl.AutoSize = false; lbl.Size = new Size(668, 44); lbl.Location = new Point(18, 14);
                 lbl.ForeColor = TextSecondary;
 
