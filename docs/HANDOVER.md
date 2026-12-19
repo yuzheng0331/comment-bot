@@ -263,7 +263,7 @@ comment-bot/
 ```
 
 - 路径已改成 **exe 所在目录**（`ROOT = Application.ExecutablePath 的目录`）——整个文件夹放哪都行，不用再改代码。
-- 运行环境：Windows 10/11 + Chrome。`启动器.exe` 用系统自带的 .NET Framework 4.x（不用装）。
+- 运行环境：Windows 10/11 + Chrome 或 Edge（两者都行；Edge 系统自带）。`启动器.exe` 用系统自带的 .NET Framework 4.x（不用装）。
 - **前台 OS 模式不需要 Node**；后台 CDP 模式要 Node（界面顶部那行会自动扫/一键装便携版）。
 - 图标：`src\ui\app.ico` 取自《绝区零》妄想天使·南宫羽官方立绘（裁头，16–256 多尺寸）；版权属于 miHoYo。
 - `build-ui.ps1` 现在编译 `src\ui\MainForm2.cs` 并带图标。

@@ -41,7 +41,15 @@ if (!URL_ || !FILE) {
 
 const { spawn } = require("child_process");
 const http = require("http");
-const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const CHROME = (() => {
+  const fs = require("fs");
+  const p = ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+             "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"];
+  for (const c of p) { try { if (fs.existsSync(c)) return c; } catch (_) {} }
+  return p[0];
+})();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

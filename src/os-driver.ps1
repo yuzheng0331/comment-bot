@@ -101,7 +101,7 @@ public static class Os {
 "@
 
 function Activate-Window([string]$match) {
-  $cands = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+  $cands = Get-Process chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
   if ($match) {
     $cands = $cands | Where-Object { $_.MainWindowTitle -match $match }
   }
@@ -128,7 +128,7 @@ if ($Calibrate) {
   }
   # 找到一个包含输入框坐标的 Chrome 窗口，记下它的矩形（运行时要比对）
   $rx = $obj["input"].x; $ry = $obj["input"].y
-  foreach ($cp in (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
+  foreach ($cp in (Get-Process chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 })) {
     $rect = New-Object Os+RECT
     if ([Os]::GetWindowRect($cp.MainWindowHandle, [ref]$rect)) {
       if ($rx -ge $rect.Left -and $rx -le $rect.Right -and $ry -ge $rect.Top -and $ry -le $rect.Bottom) {

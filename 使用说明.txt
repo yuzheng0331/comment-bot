@@ -32,6 +32,6 @@
 · 更多细节/实验数据：docs\HANDOVER.md。
 
 【环境】
-· Windows 10/11 + Chrome（其他不用装）。
+· Windows 10/11 + Chrome 或 Edge（Edge 系统自带；没有 Chrome 也能用）。
 · 前台发送不需要 Node；后台 CDP 和豆包自动写文案需要 Node（压缩包里已带 tools\node，
   界面顶部也会自动检测/一键安装）。

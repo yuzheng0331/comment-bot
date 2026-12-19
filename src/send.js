@@ -58,7 +58,16 @@ const LIMIT = Number(arg("--limit", 0));
 const SKIP = Number(arg("--skip", 0));
 const PROFILE = arg("--profile", "D:\\comment-bot\\profile");
 const PORT = Number(arg("--port", 9333));
-const CHROME_PATH = arg("--chrome", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
+const CHROME_DEFAULT = (() => {
+  const fs = require("fs");
+  const p = ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+             "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"];
+  for (const c of p) { try { if (fs.existsSync(c)) return c; } catch (_) {} }
+  return p[0];
+})();
+const CHROME_PATH = arg("--chrome", CHROME_DEFAULT);
 const CDP_EXPLICIT = process.argv.includes("--cdp");
 const CDP = arg("--cdp", `http://127.0.0.1:${PORT}`);
 const MODE = arg("--send") ? "send" : arg("--probe") ? "probe" : "dry";

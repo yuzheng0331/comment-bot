@@ -118,7 +118,7 @@ foreach ($line in Get-Content $File -Encoding UTF8) {
 if ($Start -gt 0) { $texts = $texts[$Start..($texts.Count - 1)] }
 if ($Limit -gt 0) { $texts = $texts | Select-Object -First $Limit }
 
-$all = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
+$all = Get-Process chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
 $p = $null
 foreach ($c in $all) {
   $cl = (Get-CimInstance Win32_Process -Filter "ProcessId=$($c.Id)" -ErrorAction SilentlyContinue).CommandLine

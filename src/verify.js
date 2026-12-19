@@ -17,7 +17,15 @@ const path = require("path");
 const { chromium } = require("playwright-core");
 
 const ROOT = path.resolve(__dirname, "..");
-const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const CHROME = (() => {
+  const fs = require("fs");
+  const p = ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+             "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+             "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"];
+  for (const c of p) { try { if (fs.existsSync(c)) return c; } catch (_) {} }
+  return p[0];
+})();
 
 function argAll(name) {
   const out = [];

@@ -10,7 +10,7 @@ public static class OsKey1 {
   public static void Key(byte k) { keybd_event(k,0,0,UIntPtr.Zero); keybd_event(k,0,2,UIntPtr.Zero); }
 }
 "@
-$p = Get-Process chrome -ErrorAction SilentlyContinue |
+$p = Get-Process chrome,msedge -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $TitlePattern } | Select-Object -First 1
 if (-not $p) { Write-Host "no window"; exit 1 }
 [void][OsKey1]::ShowWindow($p.MainWindowHandle, 9)

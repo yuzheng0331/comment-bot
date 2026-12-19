@@ -37,7 +37,7 @@ public static class OsSend {
 }
 "@
 
-$p = Get-Process chrome -ErrorAction SilentlyContinue |
+$p = Get-Process chrome,msedge -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -match $TitlePattern } |
   Select-Object -First 1
 if (-not $p) { Write-Host "no window"; exit 1 }
