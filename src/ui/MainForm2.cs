@@ -614,6 +614,7 @@ namespace CommentBotUI
             btnOpen.Click += OnOpenWindow;
             btnDoubao.Click += OnDoubaoWrite;
             btnBrowse.Click += OnBrowseFile;
+            cbPlatform.SelectedIndexChanged += OnPlatformChanged;
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1500;
@@ -1225,6 +1226,18 @@ namespace CommentBotUI
             }
         }
 
+
+        private void OnPlatformChanged(object sender, EventArgs e)
+        {
+            bool xhs = cbPlatform != null && cbPlatform.SelectedIndex == 1;
+            if (cbMode != null)
+            {
+                cbMode.Enabled = !xhs;
+                if (xhs) cbMode.SelectedIndex = 1;   // 小红书只走前台
+            }
+            if (xhs) Log("小红书：只支持前台 OS 级键鼠（后台 CDP 会被平台检测，已禁用）");
+        }
+
         private void OnStart(object sender, EventArgs e)
         {
             if (proc != null && !proc.HasExited) { Log("已在运行中"); return; }
@@ -1232,6 +1245,7 @@ namespace CommentBotUI
 
             string platform = cbPlatform.SelectedIndex == 0 ? "douyin" : "xhs";
             bool front = cbMode.SelectedIndex == 1;
+            if (platform == "xhs" && !front) { Log("小红书不能用后台 CDP（会被检测），请选前台 OS 级键鼠"); return; }
             string profile = cbProfile.SelectedItem.ToString();
             string url = tbUrl.Text.Trim();
             string file = tbFile.Text.Trim();
