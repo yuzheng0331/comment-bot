@@ -1384,6 +1384,17 @@ namespace CommentBotUI
                     p.WaitForExit(240000);
                 }
 
+                string autoLog = Path.Combine(ROOT, @"out\doubao-auto.log");
+                if (File.Exists(autoLog))
+                {
+                    string lt = File.ReadAllText(autoLog, Encoding.UTF8);
+                    if (lt.Contains("NOT_LOGGED_IN"))
+                    {
+                        Log("豆包未登录。请在弹出的豆包窗口里扫码登录，然后再点一次「豆包写文案」");
+                        MessageBox.Show(this, "豆包还没登录～\r\n请在弹出的豆包窗口里扫码登录，然后再点一次「豆包写文案」。", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        return false;
+                    }
+                }
                 if (!File.Exists(outTxt)) { Log("豆包自动化没产出（看 out\\doubao-auto.log），转手工粘贴。"); return false; }
 
                 var seen = new HashSet<string>();

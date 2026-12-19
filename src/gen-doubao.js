@@ -101,6 +101,15 @@ async function startNewChat(page) {
     return;
   }
 
+  // 先看登没登录：没登录的话发了也没人回，别白等 3 分钟
+  const loggedIn = await page.evaluate(() => !document.body.innerText.includes("登录"));
+  if (!loggedIn) {
+    console.error("NOT_LOGGED_IN: 豆包未登录。请在弹出的豆包窗口里扫码登录，然后再点一次「豆包写文案」");
+    await page.close();
+    await browser.close();
+    process.exit(5);
+  }
+
   await startNewChat(page);
 
   if (!PROMPT_FILE) {
@@ -116,6 +125,14 @@ async function startNewChat(page) {
   }
   await input.el.click();
   await page.keyboard.insertText(prompt);
+  const typed = await page.evaluate(() => {
+    const ed = document.querySelector('[contenteditable="true"]');
+    return ed ? (ed.innerText || "").trim().length : 0;
+  });
+  if (!typed) {
+    console.log("insertText 没进编辑器，改逐键输入");
+    await page.keyboard.type(prompt, { delay: 5 });
+  }
   await page.keyboard.press("Enter");
 
   // 生成结束的判据：回复文本连续 SETTLE_MS 没变化，且已经够长
