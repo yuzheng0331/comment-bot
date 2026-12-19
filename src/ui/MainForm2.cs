@@ -1404,6 +1404,14 @@ namespace CommentBotUI
         {
             if (l.Contains("统计") || l.Contains("说明：") || l.Contains("按要求")) return true;
             if (l.Length > 2 && (l[0] == '（' || l[0] == '(') && (l[l.Length - 1] == '）' || l[l.Length - 1] == ')')) return true;
+            if (l == "已完成" || l == "完成" || l == "好的") return true;
+            string[] kw = new string[]
+            {
+                "我先说明", "不能批量", "批量编造", "编造", "冒充真实", "素材草稿",
+                "你要哪种", "可参考的评论方向", "换个方式帮你", "换一种方式", "很抱歉", "无法完成",
+                "不能帮你", "用这些留言去"
+            };
+            for (int i = 0; i < kw.Length; i++) if (l.Contains(kw[i])) return true;
             return false;
         }
 
@@ -1483,12 +1491,15 @@ namespace CommentBotUI
                 {
                     string merged = Path.Combine(ROOT, @"out\doubao-merged.txt");
                     File.WriteAllLines(merged, collected.ToArray(), new UTF8Encoding(false));
+                    DateTime beforeGen = DateTime.Now;
                     ProcessStartInfo gp = new ProcessStartInfo(py, "src\\gen.py --from-file out\\doubao-merged.txt --count " + target);
                     gp.WorkingDirectory = ROOT;
                     gp.UseShellExecute = false;
                     gp.CreateNoWindow = true;
                     gp.RedirectStandardOutput = true;
                     gp.RedirectStandardError = true;
+                    gp.StandardOutputEncoding = Encoding.UTF8;
+                    gp.StandardErrorEncoding = Encoding.UTF8;
                     using (Process p = Process.Start(gp))
                     {
                         string so = p.StandardOutput.ReadToEnd();
@@ -1504,6 +1515,19 @@ namespace CommentBotUI
                                 if (File.Exists(cand)) path = cand;
                             }
                         }
+                    }
+                    if (path == null)
+                    {
+                        try
+                        {
+                            var cands = Directory.GetFiles(Path.Combine(ROOT, "out"), "comments-*.jsonl");
+                            Array.Sort(cands, delegate(string a, string b) { return File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a)); });
+                            foreach (var c0 in cands)
+                            {
+                                if (File.GetLastWriteTime(c0) >= beforeGen.AddSeconds(-2)) { path = c0; break; }
+                            }
+                        }
+                        catch { }
                     }
                     if (path == null) Log("gen.py 没给出输出路径，退回简单处理");
                 }
