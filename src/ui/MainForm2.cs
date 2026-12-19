@@ -1413,7 +1413,7 @@ namespace CommentBotUI
                         doubaoNeedLogin = true;
                         OpenDoubaoWindow();
                         Log("豆包未登录。请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」");
-                        MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」。\r\n（不要用别的浏览器登录，登录态在 profile-doubao 里）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录：页面右上角有「登录」按钮。然后再点一次「豆包写文案」。\r\n（只需登一次；登录态存在 profile-doubao 目录里。不要用别的浏览器登录）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return false;
                     }
                 }
