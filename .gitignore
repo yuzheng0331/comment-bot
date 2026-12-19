@@ -5,3 +5,4 @@ profile-*/
 *.log
 .env
 __pycache__/
+dist/

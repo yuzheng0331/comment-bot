@@ -5,7 +5,7 @@
 param([switch]$Install)
 
 $ErrorActionPreference = "Stop"
-$ROOT = "D:\comment-bot"
+$ROOT = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $ROOT "tools"
 $nodeDir = Join-Path $tools "node"
 
