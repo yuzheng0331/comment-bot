@@ -168,7 +168,13 @@ foreach ($t in $texts) {
   Start-Sleep -Milliseconds (Get-Random -Minimum 120 -Maximum 320)
 
   $pt = Get-InputCenter $p.MainWindowHandle
-  if ($pt) { $cx = $pt.x; $cy = $pt.y } else { $cx = $InputX; $cy = $InputY }
+  if (-not $pt) {
+    Write-Host "[warn] 没找到评论输入框：请确认评论区已展开（图文要先点右侧 评论(N)）"
+    Start-Sleep -Seconds 3
+    $pt = Get-InputCenter $p.MainWindowHandle
+  }
+  if (-not $pt) { Write-Host "[stop] 仍然没有输入框，退出"; break }
+  $cx = $pt.x; $cy = $pt.y
   [DySend2]::Click($cx + (Get-Random -Minimum -4 -Maximum 5), $cy + (Get-Random -Minimum -3 -Maximum 4))
   Start-Sleep -Milliseconds (Get-Random -Minimum 140 -Maximum 320)
 
