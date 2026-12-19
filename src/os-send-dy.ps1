@@ -24,7 +24,7 @@ public static class DySend2 {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, int d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
@@ -78,20 +78,54 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
 function Get-InputCenter($hwnd) {
-  # 用 UIA 找评论输入框（ComboBox），返回屏幕逻辑坐标；找不到返回 $null
+  # 用 UIA 找评论输入框（ComboBox）；只接受落在窗口里的点（长文把输入框挤到窗口外时不要乱点）
   try {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
     $els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    $wr = New-Object DySend2+RECT
+    [void][DySend2]::GetWindowRect($hwnd, [ref]$wr)
     foreach ($e in $els) {
       $r = $e.Current.BoundingRectangle
-      if ($r.Width -gt 50 -and $r.Height -gt 10) {
-        # UIA 的 BoundingRectangle 是物理像素（本进程加载 UIA 后即 DPI 感知，SetCursorPos 也用同一空间）
-        return @{ x = [int]($r.X + $r.Width/2); y = [int]($r.Y + $r.Height/2); w = [int]$r.Width }
+      if ($r.Width -le 50 -or $r.Height -le 10) { continue }
+      $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
+      $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
+      if (-not $inside) {
+        # 输入框被挤到可视区外：先试 UIA 的 ScrollIntoView
+        try {
+          $sp = $null
+          if ($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$sp)) {
+            $sp.ScrollIntoView()
+            Start-Sleep -Milliseconds 300
+            $r = $e.Current.BoundingRectangle
+            $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
+            $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
+          }
+        } catch { }
+      }
+      if ($inside) {
+        return @{ x = [int]$cx; y = [int]$cy; w = [int]$r.Width }
       }
     }
   } catch { }
   return $null
+}
+
+function Scroll-CommentPanel($hwnd) {
+  # 坐标判定失败后在右侧评论面板上滚轮往下滚几格（再把输入框滚回可视区）
+  try {
+    $wr = New-Object DySend2+RECT
+    [void][DySend2]::GetWindowRect($hwnd, [ref]$wr)
+    $sx = [int]($wr.Left + ($wr.Right - $wr.Left) * 0.85)
+    $sy = [int]($wr.Top + ($wr.Bottom - $wr.Top) * 0.6)
+    [void][DySend2]::SetCursorPos($sx, $sy)
+    Start-Sleep -Milliseconds 120
+    for ($i = 0; $i -lt 8; $i++) {
+      [DySend2]::mouse_event(0x0800, 0, 0, -480, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 120
+    }
+    Start-Sleep -Milliseconds 400
+  } catch { }
 }
 
 Add-Type @"
@@ -169,11 +203,17 @@ foreach ($t in $texts) {
 
   $pt = Get-InputCenter $p.MainWindowHandle
   if (-not $pt) {
-    Write-Host "[warn] 没找到评论输入框：请确认评论区已展开（图文要先点右侧 评论(N)）"
-    Start-Sleep -Seconds 3
+    Write-Host "[warn] 输入框不在窗口内或没找到（长文可能把面板挤下去了）——滚轮滚回评论面板再试"
+    Scroll-CommentPanel $p.MainWindowHandle
+    Start-Sleep -Milliseconds 800
     $pt = Get-InputCenter $p.MainWindowHandle
   }
-  if (-not $pt) { Write-Host "[stop] 仍然没有输入框，退出"; break }
+  if (-not $pt) {
+    Write-Host "[warn] 仍然没找到：请确认评论区已展开（图文要先点右侧 评论(N)）"
+    Start-Sleep -Seconds 2
+    $pt = Get-InputCenter $p.MainWindowHandle
+  }
+  if (-not $pt) { Write-Host "[stop] 仍然没有可点击的输入框，退出（不乱点窗口外）"; break }
   $cx = $pt.x; $cy = $pt.y
   [DySend2]::Click($cx + (Get-Random -Minimum -4 -Maximum 5), $cy + (Get-Random -Minimum -3 -Maximum 4))
   Start-Sleep -Milliseconds (Get-Random -Minimum 140 -Maximum 320)
