@@ -1282,11 +1282,11 @@ namespace CommentBotUI
 
                 if (!PortAlive(9333))
                 {
-                    string dir = Path.Combine(ROOT, "profile-e");
+                    string dir = Path.Combine(ROOT, "profile-doubao");
                     try
                     {
                         Process.Start(ChromeExe(), "--remote-debugging-port=9333 --user-data-dir=\"" + dir + "\" --no-first-run --no-default-browser-check --new-window https://www.doubao.com/chat/");
-                        Log("已打开豆包窗口（profile-e），等待加载…");
+                        Log("已打开豆包窗口（profile-doubao）。如果显示未登录，请在这个窗口里扫码登录，然后再点一次「豆包写文案」");
                     }
                     catch { }
                     for (int i = 0; i < 25 && !PortAlive(9333); i++) System.Threading.Thread.Sleep(1000);
@@ -1374,7 +1374,7 @@ namespace CommentBotUI
                 };
 
                 Label lbl = new Label();
-                lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
+                lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。如果显示未登录，请先扫码登录。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
                 lbl.AutoSize = false; lbl.Size = new Size(668, 44); lbl.Location = new Point(18, 14);
                 lbl.ForeColor = TextSecondary;
 
