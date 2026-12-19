@@ -1017,7 +1017,10 @@ namespace CommentBotUI
                 string[] dirs = Directory.GetDirectories(ROOT, "profile*");
                 for (int i = 0; i < dirs.Length; i++)
                 {
-                    cbProfile.Items.Add(Path.GetFileName(dirs[i]));
+                    string nm = Path.GetFileName(dirs[i]);
+                    // 豆包 / 旁观者 不是平台账号，别混进「账号」下拉
+                    if (nm == "profile-doubao" || nm == "profile-observer") continue;
+                    cbProfile.Items.Add(nm);
                 }
             }
 
