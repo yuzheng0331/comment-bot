@@ -1432,8 +1432,8 @@ namespace CommentBotUI
 
                 var collected = new List<string>();
                 var seen = new HashSet<string>();
-                // 一次要太多豆包会拒答（实测 250 条 → "不能批量编造评论"）。分批问：每轮 25 条。
-                int chunk = 25;
+                // 一次要太多豆包会拒答（实测 250 条 → "不能批量编造评论"）。分批问：每轮 70 条。
+                int chunk = 70;
                 int maxRounds = (target + chunk - 1) / chunk + 3;
                 for (int round = 1; round <= maxRounds && collected.Count < target; round++)
                 {
@@ -1540,7 +1540,7 @@ namespace CommentBotUI
                 return;
             }
             int dTarget = (int)numCount.Value; if (dTarget <= 0) dTarget = 50;
-            string prompt = BuildDoubaoPrompt(url, Math.Min(25, dTarget));
+            string prompt = BuildDoubaoPrompt(url, Math.Min(70, dTarget));
             if (TryDoubaoAuto(url, dTarget)) return;
             if (doubaoNeedLogin) { doubaoNeedLogin = false; return; }
 
