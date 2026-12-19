@@ -88,15 +88,22 @@ namespace CommentBotUI
 
         private readonly Font fontTitle;
         private readonly Font fontSubtitle;
+        private readonly Font fontTech;
         private readonly Font fontSection;
+        private readonly Font fontSectionNum;
         private readonly Font fontBase;
+        private readonly Font fontNumeric;
         private readonly Font fontLabel;
         private readonly Font fontButton;
         private readonly Font fontButtonBold;
         private readonly Font fontBadge;
         private readonly Font fontKeycap;
         private readonly Font fontMono;
+        private readonly Font fontEnvTag;
 
+        private StageTitleControl stageTitle;
+        private AnniversaryBadge annivBadge;
+        private StageSubtitleControl stageSub;
         private StatusPill statusPill;
         private EnvStatusStrip envStrip;
         private NeonButton btnInstallNode;
@@ -131,40 +138,135 @@ namespace CommentBotUI
         private bool nodeInSystemPath;
         private System.Windows.Forms.Timer timer;
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+        static float GetSystemScale()
+        {
+            try
+            {
+                IntPtr dc = GetDC(IntPtr.Zero);
+                int dpi = GetDeviceCaps(dc, 88);   // LOGPIXELSX
+                ReleaseDC(IntPtr.Zero, dc);
+                if (dpi > 48 && dpi < 600) return dpi / 96f;
+            }
+            catch { }
+            return 1f;
+        }
+
+        public static float DpiScale = 1f;
+
+        internal static int S(int v) { return (int)Math.Round(v * DpiScale); }
+        internal static float Sf(float v) { return v * DpiScale; }
+        internal static float PenW(float v) { return Math.Max(1f, v * DpiScale); }
+
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
+
+        void DetectDpiScale()
+        {
+            try
+            {
+                float s = GetSystemScale();
+                if (s > 0.5f && s < 6f) DpiScale = s;
+            }
+            catch { }
+        }
 
         void ApplyDpiScale()
         {
             try
             {
-                using (var g = CreateGraphics())
+                float s = GetSystemScale();
+                try { System.IO.File.WriteAllText(System.IO.Path.Combine(ROOT, "out", "dpi.txt"), "scale=" + s); } catch { }
+                if (s > 0.5f && s < 6f) DpiScale = s;
+                if (s > 1.02f)
                 {
-                    float s = g.DpiX / 96f;
-                    if (s > 1.02f)
-                    {
-                        SuspendLayout();
-                        Scale(new SizeF(s, s));
-                        ClientSize = new Size((int)Math.Round(900 * s), (int)Math.Round(640 * s));
-                        ResumeLayout(true);
-                    }
+                    SuspendLayout();
+                    Scale(new SizeF(s, s));
+                    ClientSize = new Size((int)Math.Round(900 * s), (int)Math.Round(640 * s));
+                    ResumeLayout(true);
+                    try { System.IO.File.WriteAllText(System.IO.Path.Combine(ROOT, "out", "dpi.txt"), "s=" + s + " client=" + ClientSize.Width + "x" + ClientSize.Height); } catch { }
                 }
+                SyncComboHeights();
+                LayoutHeaderAfterScale();
+            }
+            catch (Exception ex)
+            {
+                try { System.IO.File.WriteAllText(System.IO.Path.Combine(ROOT, "out", "dpi.txt"), "EX: " + ex.Message); } catch { }
+            }
+        }
+
+        private void SyncComboHeights()
+        {
+            if (btnNew == null) return;
+            int targetH = btnNew.Height;
+            if (cbPlatform != null) cbPlatform.SyncHeight(targetH);
+            if (cbMode != null) cbMode.SyncHeight(targetH);
+            if (cbProfile != null) cbProfile.SyncHeight(targetH);
+        }
+
+        private void LayoutHeaderAfterScale()
+        {
+            if (stageTitle == null || annivBadge == null) return;
+            try
+            {
+                using (Graphics g = CreateGraphics())
+                {
+                    int badgeIdealW = annivBadge.MeasureIdealWidth(g);
+                    annivBadge.Width = Math.Max(S(148), badgeIdealW);
+
+                    int idealW = stageTitle.MeasureIdealWidth(g);
+                    int maxTitleW = (statusPill != null ? statusPill.Left - annivBadge.Width - S(28) : ClientSize.Width - S(240)) - stageTitle.Left;
+                    if (maxTitleW > S(140) && idealW > maxTitleW) idealW = maxTitleW;
+                    stageTitle.Width = Math.Max(S(180), idealW);
+                }
+                int bx = stageTitle.Right + S(12);
+                if (statusPill != null && bx + annivBadge.Width > statusPill.Left - S(14))
+                {
+                    bx = Math.Max(stageTitle.Right + S(6), statusPill.Left - annivBadge.Width - S(14));
+                }
+                int by = stageTitle.Top + (stageTitle.Height - annivBadge.Height) / 2;
+                annivBadge.Location = new Point(bx, by);
             }
             catch { }
         }
 
+        private static void ScaleDialogForm(Form f, int logicalW, int logicalH)
+        {
+            float s = DpiScale;
+            if (s > 1.02f)
+            {
+                f.SuspendLayout();
+                f.Scale(new SizeF(s, s));
+                f.ClientSize = new Size((int)Math.Round(logicalW * s), (int)Math.Round(logicalH * s));
+                f.ResumeLayout(true);
+            }
+            else
+            {
+                f.ClientSize = new Size(logicalW, logicalH);
+            }
+        }
+
         public MainForm()
         {
-            fontTitle      = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
-            fontSubtitle   = new Font("Microsoft YaHei UI", 8.75f, FontStyle.Regular);
-            fontSection    = new Font("Microsoft YaHei UI", 8.75f, FontStyle.Bold);
+            DetectDpiScale();
+
+            fontTitle      = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold | FontStyle.Italic);
+            fontSubtitle   = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
+            fontTech       = new Font("Bahnschrift", 8.25f, FontStyle.Bold | FontStyle.Italic);
+            fontSection    = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
+            fontSectionNum = new Font("Bahnschrift", 9.25f, FontStyle.Bold | FontStyle.Italic);
             fontBase       = new Font("Microsoft YaHei UI", 9.25f, FontStyle.Regular);
+            fontNumeric    = new Font("Bahnschrift", 10.25f, FontStyle.Regular);
             fontLabel      = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular);
             fontButton     = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular);
             fontButtonBold = new Font("Microsoft YaHei UI", 10.25f, FontStyle.Bold);
-            fontBadge      = new Font("Bahnschrift", 8f, FontStyle.Bold);
-            fontKeycap     = new Font("Bahnschrift", 8f, FontStyle.Bold);
+            fontBadge      = new Font("Bahnschrift", 8.25f, FontStyle.Bold | FontStyle.Italic);
+            fontKeycap     = new Font("Bahnschrift", 8.5f, FontStyle.Bold);
             fontMono       = new Font("Consolas", 9.25f, FontStyle.Regular);
+            fontEnvTag     = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold);
 
             tip = new ToolTip();
             tip.AutoPopDelay = 8000;
@@ -215,39 +317,34 @@ namespace CommentBotUI
         // ============================================================
         private void BuildHeader()
         {
-            // 标题由 Label 呈现（ClearType 锐利清晰），左侧留空给 OnFormPaint 绘制的霓虹星芒
-            Label lblTitle = new Label();
-            lblTitle.Text = "妄想天使 · 评论助手";
-            lblTitle.Font = fontTitle;
-            lblTitle.ForeColor = AccentPink;
-            lblTitle.BackColor = Color.Transparent;
-            lblTitle.AutoSize = true;
-            lblTitle.Location = new Point(46, 15);
-            Controls.Add(lblTitle);
+            // 自绘霓虹斜切主标题（粉青渐变 + 字距微调），左侧留空给 OnFormPaint 绘制的四芒星徽记
+            stageTitle = new StageTitleControl();
+            stageTitle.Location = new Point(48, 10);
+            stageTitle.Size = new Size(280, 34);
+            stageTitle.Font = fontTitle;
+            Controls.Add(stageTitle);
 
-            // 一周年胶囊徽章（紧贴主标题右侧）
-            AnniversaryBadge badge = new AnniversaryBadge();
-            badge.Text = "1ST ANNIVERSARY";
-            badge.Font = fontBadge;
-            badge.Location = new Point(lblTitle.Left + lblTitle.PreferredWidth + 12, 20);
-            badge.Size = new Size(128, 22);
-            Controls.Add(badge);
+            // 一周年斜切霓虹徽章（ApplyDpiScale 后根据 stageTitle 实际宽度精确贴靠右侧）
+            annivBadge = new AnniversaryBadge();
+            annivBadge.Text = "1ST ANNIVERSARY";
+            annivBadge.Font = fontBadge;
+            annivBadge.Location = new Point(336, 15);
+            annivBadge.Size = new Size(168, 24);
+            Controls.Add(annivBadge);
 
-            // 副标题
-            Label lblSub = new Label();
-            lblSub.Text = "《绝区零》一周年特别版  ·  新艾利都的霓虹依旧喧嚣";
-            lblSub.Font = fontSubtitle;
-            lblSub.ForeColor = TextSecondary;
-            lblSub.BackColor = Color.Transparent;
-            lblSub.AutoSize = true;
-            lblSub.Location = new Point(48, 47);
-            Controls.Add(lblSub);
+            // 副标题（Bahnschrift 英文标牌 + 中文副标题）
+            stageSub = new StageSubtitleControl();
+            stageSub.Location = new Point(49, 46);
+            stageSub.Size = new Size(640, 20);
+            stageSub.TechFont = fontTech;
+            stageSub.SubFont = fontSubtitle;
+            Controls.Add(stageSub);
 
             // 右上角运行状态胶囊（右边缘 876 与下方卡片严格对齐）
             statusPill = new StatusPill();
             statusPill.Font = fontSection;
-            statusPill.Location = new Point(730, 20);
-            statusPill.Size = new Size(146, 28);
+            statusPill.Location = new Point(708, 18);
+            statusPill.Size = new Size(168, 28);
             statusPill.SetState("就绪 · 等待启动", AccentCyan);
             Controls.Add(statusPill);
         }
@@ -261,6 +358,7 @@ namespace CommentBotUI
             envStrip.Location = new Point(24, 72);
             envStrip.Size = new Size(852, 40);
             envStrip.Font = fontBase;
+            envStrip.TagFont = fontEnvTag;
             envStrip.SetStatus("正在检测 Node.js 环境…", AccentCyan);
             Controls.Add(envStrip);
 
@@ -283,12 +381,17 @@ namespace CommentBotUI
             card.Location = new Point(24, 122);
             card.Size = new Size(852, 88);
             card.AccentColor = AccentCyan;
-            card.SectionTitle = "01  基础配置";
+            card.SecondaryAccent = AccentPink;
+            card.SectionIndex = "01";
+            card.SectionIndexFont = fontSectionNum;
+            card.SectionTitle = "基础配置";
             card.SectionFont = fontSection;
+            card.SectionRightHint = "STAGE 01 // CONFIG";
+            card.SectionHintFont = fontTech;
             Controls.Add(card);
 
             // 平台
-            card.Controls.Add(CreateFieldLabel("平台", 16, 29, 136));
+            card.Controls.Add(CreateFieldLabel("平台", 16, 28, 136));
             cbPlatform = new DarkComboBox();
             cbPlatform.Location = new Point(16, 48);
             cbPlatform.Size = new Size(136, 30);
@@ -298,7 +401,7 @@ namespace CommentBotUI
             card.Controls.Add(cbPlatform);
 
             // 运行模式
-            card.Controls.Add(CreateFieldLabel("运行模式", 166, 29, 288));
+            card.Controls.Add(CreateFieldLabel("运行模式", 166, 28, 288));
             cbMode = new DarkComboBox();
             cbMode.Location = new Point(166, 48);
             cbMode.Size = new Size(288, 30);
@@ -308,7 +411,7 @@ namespace CommentBotUI
             card.Controls.Add(cbMode);
 
             // 账号（profile 目录）
-            card.Controls.Add(CreateFieldLabel("账号（profile 目录）", 468, 29, 258));
+            card.Controls.Add(CreateFieldLabel("账号（profile 目录）", 468, 28, 258));
             cbProfile = new DarkComboBox();
             cbProfile.Location = new Point(468, 48);
             cbProfile.Size = new Size(258, 30);
@@ -335,14 +438,19 @@ namespace CommentBotUI
             card.Location = new Point(24, 220);
             card.Size = new Size(852, 160);
             card.AccentColor = AccentPink;
-            card.SectionTitle = "02  任务目标与节奏";
+            card.SecondaryAccent = AccentCyan;
+            card.SectionIndex = "02";
+            card.SectionIndexFont = fontSectionNum;
+            card.SectionTitle = "任务目标与节奏";
             card.SectionFont = fontSection;
+            card.SectionRightHint = "STAGE 02 // TARGET & PACE";
+            card.SectionHintFont = fontTech;
             card.HasDivider = true;
             card.DividerY = 110;
             Controls.Add(card);
 
             // Row 1: 链接 + 打开窗口
-            card.Controls.Add(CreateRowLabel("目标链接", 16, 38, 76));
+            card.Controls.Add(CreateRowLabel("目标链接", 16, 33, 78));
             tbUrl = new DarkTextBox();
             tbUrl.Location = new Point(98, 33);
             tbUrl.Size = new Size(628, 30);
@@ -359,7 +467,7 @@ namespace CommentBotUI
             card.Controls.Add(btnOpen);
 
             // Row 2: 文案文件 + 浏览…
-            card.Controls.Add(CreateRowLabel("文案文件", 16, 76, 76));
+            card.Controls.Add(CreateRowLabel("文案文件", 16, 71, 78));
             tbFile = new DarkTextBox();
             tbFile.Location = new Point(98, 71);
             tbFile.Size = new Size(470, 30);
@@ -384,41 +492,41 @@ namespace CommentBotUI
             card.Controls.Add(btnDoubao);
 
             // Row 3: 条数 / 前台 ms/条 / 后台 秒/条
-            card.Controls.Add(CreateRowLabel("条数", 16, 124, 76));
+            card.Controls.Add(CreateRowLabel("条数", 16, 119, 78));
             numCount = new DarkNumericBox();
             numCount.Location = new Point(98, 119);
             numCount.Size = new Size(132, 30);
-            numCount.Font = fontBase;
+            numCount.Font = fontNumeric;
             numCount.Minimum = 0;
             numCount.Maximum = 100000;
             numCount.Increment = 1;
             numCount.Value = 50;
             card.Controls.Add(numCount);
-            card.Controls.Add(CreateUnitLabel("条", 236, 124, 24));
+            card.Controls.Add(CreateUnitLabel("条", 236, 119, 26));
 
-            card.Controls.Add(CreateRowLabel("前台 ms/条", 302, 124, 80));
+            card.Controls.Add(CreateRowLabel("前台 ms/条", 290, 119, 92));
             numEvery = new DarkNumericBox();
             numEvery.Location = new Point(386, 119);
             numEvery.Size = new Size(132, 30);
-            numEvery.Font = fontBase;
+            numEvery.Font = fontNumeric;
             numEvery.Minimum = 500;
             numEvery.Maximum = 600000;
             numEvery.Increment = 200;
             numEvery.Value = 2800;
             card.Controls.Add(numEvery);
-            card.Controls.Add(CreateUnitLabel("ms", 524, 124, 28));
+            card.Controls.Add(CreateUnitLabel("ms", 524, 119, 30));
 
-            card.Controls.Add(CreateRowLabel("后台 秒/条", 594, 124, 80));
+            card.Controls.Add(CreateRowLabel("后台 秒/条", 582, 119, 92));
             numMean = new DarkNumericBox();
             numMean.Location = new Point(678, 119);
             numMean.Size = new Size(132, 30);
-            numMean.Font = fontBase;
+            numMean.Font = fontNumeric;
             numMean.Minimum = 1;
             numMean.Maximum = 600;
             numMean.Increment = 1;
             numMean.Value = 10;
             card.Controls.Add(numMean);
-            card.Controls.Add(CreateUnitLabel("秒", 816, 124, 24));
+            card.Controls.Add(CreateUnitLabel("秒", 816, 119, 26));
         }
 
         // ============================================================
@@ -452,8 +560,8 @@ namespace CommentBotUI
             Controls.Add(btnDoc);
 
             ShortcutHintPanel hint = new ShortcutHintPanel();
-            hint.Location = new Point(630, 398);
-            hint.Size = new Size(246, 24);
+            hint.Location = new Point(580, 396);
+            hint.Size = new Size(296, 28);
             hint.Font = fontLabel;
             hint.KeycapFont = fontKeycap;
             Controls.Add(hint);
@@ -468,20 +576,23 @@ namespace CommentBotUI
             card.Location = new Point(24, 440);
             card.Size = new Size(852, 182);
             card.AccentColor = AccentViolet;
-            card.SectionTitle = "03  运行日志";
+            card.SecondaryAccent = AccentCyan;
+            card.SectionIndex = "03";
+            card.SectionIndexFont = fontSectionNum;
+            card.SectionTitle = "运行日志";
             card.SectionFont = fontSection;
-            card.SectionRightHint = "实时输出 · Consolas 终端";
+            card.SectionRightHint = "LIVE OUTPUT · Consolas 终端";
             card.SectionHintFont = fontLabel;
             Controls.Add(card);
 
             RoundedTerminalBox termWrap = new RoundedTerminalBox();
-            termWrap.Location = new Point(14, 33);
-            termWrap.Size = new Size(824, 136);
+            termWrap.Location = new Point(14, 34);
+            termWrap.Size = new Size(824, 135);
             card.Controls.Add(termWrap);
 
             tbLog = new TextBox();
             tbLog.Location = new Point(10, 8);
-            tbLog.Size = new Size(804, 120);
+            tbLog.Size = new Size(804, 119);
             tbLog.Multiline = true;
             tbLog.ReadOnly = true;
             tbLog.WordWrap = true;
@@ -513,60 +624,126 @@ namespace CommentBotUI
         }
 
         // ============================================================
-        // 窗体背景自绘：顶部霓虹灯带 + 柔和舞台光晕 + 星芒图标
+        // 窗体背景自绘：顶部霓虹灯带 + 舞台聚光灯束 + 粉青对撞光晕 + 四芒星
         // ============================================================
         private void OnFormPaint(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = DpiScale;
 
-            // 1) 左上玫粉舞台光晕
-            DrawRadialGlow(g, new Rectangle(-60, -45, 420, 175), Color.FromArgb(30, AccentPink));
+            // 1) 粉青对撞舞台聚光灯束（顶部双光束斜射）
+            DrawStageBeam(
+                g,
+                new PointF[]
+                {
+                    new PointF(18f * s, 0f),
+                    new PointF(175f * s, 0f),
+                    new PointF(350f * s, 210f * s),
+                    new PointF(-30f * s, 170f * s)
+                },
+                Color.FromArgb(24, AccentPink),
+                new PointF(90f * s, 0f),
+                new PointF(170f * s, 210f * s));
 
-            // 2) 右上冰青舞台光晕
-            DrawRadialGlow(g, new Rectangle(580, -40, 380, 160), Color.FromArgb(22, AccentCyan));
+            DrawStageBeam(
+                g,
+                new PointF[]
+                {
+                    new PointF(695f * s, 0f),
+                    new PointF(865f * s, 0f),
+                    new PointF(930f * s, 185f * s),
+                    new PointF(535f * s, 200f * s)
+                },
+                Color.FromArgb(20, AccentCyan),
+                new PointF(785f * s, 0f),
+                new PointF(710f * s, 200f * s));
 
-            // 3) 右下微弱紫雾层次 + 主按钮「开始」霓虹底光
-            DrawRadialGlow(g, new Rectangle(540, 480, 440, 220), Color.FromArgb(14, AccentViolet));
+            // 2) 左上玫粉 / 右上冰青 / 底部粉青对撞舞台光晕
+            DrawRadialGlow(g, new Rectangle(S(-60), S(-45), S(430), S(180)), Color.FromArgb(30, AccentPink));
+            DrawRadialGlow(g, new Rectangle(S(560), S(-45), S(400), S(165)), Color.FromArgb(24, AccentCyan));
+            DrawRadialGlow(g, new Rectangle(S(-70), S(470), S(360), S(220)), Color.FromArgb(14, AccentCyan));
+            DrawRadialGlow(g, new Rectangle(S(540), S(470), S(440), S(230)), Color.FromArgb(18, AccentPink));
+
             if (btnStart != null && btnStart.Enabled)
             {
-                DrawRadialGlow(g, new Rectangle(8, 378, 184, 64), Color.FromArgb(30, AccentPink));
+                Rectangle startGlow = Rectangle.Inflate(btnStart.Bounds, S(20), S(14));
+                DrawRadialGlow(g, startGlow, Color.FromArgb(38, AccentPink));
             }
 
-            // 4) 顶部区域极细赛博斜线纹理（克制透明，仅作舞台细节）
-            using (Pen gridPen = new Pen(Color.FromArgb(12, 0x9D, 0x6B, 0xFF), 1f))
+            // 3) 顶部区域赛博斜线纹理（粉青交替微光）
+            int xStart = S(495);
+            int xEnd = S(705);
+            int xStep = Math.Max(8, S(18));
+            int lineIdx = 0;
+            for (int x = xStart; x < xEnd; x += xStep)
             {
-                for (int x = 440; x < 700; x += 22)
+                Color stripeC = (lineIdx % 3 == 0)
+                    ? Color.FromArgb(16, AccentCyan)
+                    : Color.FromArgb(14, AccentViolet);
+                using (Pen gridPen = new Pen(stripeC, Math.Max(1f, 0.9f * s)))
                 {
-                    g.DrawLine(gridPen, x, 6, x - 28, 66);
+                    g.DrawLine(gridPen, x, 6f * s, x - 26f * s, 66f * s);
                 }
+                lineIdx++;
             }
 
-            // 5) 顶部 4px 赛博霓虹灯带（粉 → 紫 → 青）
-            Rectangle strip = new Rectangle(0, 0, ClientSize.Width, 4);
+            // 4) 顶部 4px 赛博霓虹灯带（粉 → 洋红 → 紫 → 青）+ 锐利芯光
+            int stripH = Math.Max(3, S(4));
+            Rectangle strip = new Rectangle(0, 0, ClientSize.Width, stripH);
             using (LinearGradientBrush br = new LinearGradientBrush(strip, AccentPink, AccentCyan, LinearGradientMode.Horizontal))
             {
-                ColorBlend cb = new ColorBlend(3);
-                cb.Colors = new Color[] { AccentPink, AccentViolet, AccentCyan };
-                cb.Positions = new float[] { 0.0f, 0.5f, 1.0f };
+                ColorBlend cb = new ColorBlend(4);
+                cb.Colors = new Color[] { AccentPink, AccentMagenta, AccentViolet, AccentCyan };
+                cb.Positions = new float[] { 0.0f, 0.34f, 0.64f, 1.0f };
                 br.InterpolationColors = cb;
                 g.FillRectangle(br, strip);
             }
+            using (Pen coreHi = new Pen(Color.FromArgb(85, 255, 240, 255), Math.Max(1f, 1f * s)))
+            {
+                g.DrawLine(coreHi, 0, stripH * 0.5f, ClientSize.Width, stripH * 0.5f);
+            }
 
-            // 6) 灯带下方 10px 柔光溢散
-            Rectangle bloom = new Rectangle(0, 4, ClientSize.Width, 10);
-            using (LinearGradientBrush glowBr = new LinearGradientBrush(bloom, Color.FromArgb(34, AccentViolet), Color.FromArgb(0, AccentViolet), LinearGradientMode.Vertical))
+            // 5) 灯带下方 12px 柔光溢散
+            int bloomH = Math.Max(6, S(12));
+            Rectangle bloom = new Rectangle(0, stripH, ClientSize.Width, bloomH);
+            using (LinearGradientBrush glowBr = new LinearGradientBrush(bloom, Color.FromArgb(36, AccentViolet), Color.FromArgb(0, AccentViolet), LinearGradientMode.Vertical))
             {
                 g.FillRectangle(glowBr, bloom);
             }
 
-            // 7) 标题左侧「妄想天使」霓虹四芒星徽记
-            DrawSparkle(g, 33f, 29f, 9f, AccentCyan, AccentPink);
-            DrawSparkle(g, 24f, 43f, 3.8f, AccentPink, AccentViolet);
+            // 6) 标题左侧「妄想天使」霓虹四芒星徽记（带微光与伴星）
+            DrawRadialGlow(g, new Rectangle(S(10), S(10), S(40), S(40)), Color.FromArgb(42, AccentCyan));
+            DrawUtil.DrawSparkle(g, 30f * s, 29f * s, 10.5f * s, AccentCyan, AccentPink);
+            using (SolidBrush core = new SolidBrush(Color.FromArgb(220, 255, 245, 255)))
+            {
+                float cr = 2.0f * s;
+                g.FillEllipse(core, 30f * s - cr, 29f * s - cr, cr * 2f, cr * 2f);
+            }
+            DrawUtil.DrawSparkle(g, 19f * s, 44f * s, 4.4f * s, AccentPink, AccentViolet);
+            DrawUtil.DrawSparkle(g, 40f * s, 16f * s, 3.0f * s, AccentCyan, Color.White);
+
+            // 7) 舞台右上点缀星芒（低透明度，不抢前景文字）
+            DrawUtil.DrawSparkle(g, 672f * s, 19f * s, 4.8f * s, Color.FromArgb(120, AccentCyan), Color.FromArgb(90, AccentPink));
+            DrawUtil.DrawSparkle(g, 694f * s, 38f * s, 3.0f * s, Color.FromArgb(115, AccentPink), Color.FromArgb(80, AccentViolet));
+            DrawUtil.DrawSparkle(g, 650f * s, 49f * s, 2.6f * s, Color.FromArgb(90, AccentCyan), Color.FromArgb(70, AccentViolet));
+        }
+
+        private static void DrawStageBeam(Graphics g, PointF[] pts, Color topColor, PointF startPt, PointF endPt)
+        {
+            using (GraphicsPath p = new GraphicsPath())
+            {
+                p.AddPolygon(pts);
+                using (LinearGradientBrush br = new LinearGradientBrush(startPt, endPt, topColor, Color.FromArgb(0, topColor)))
+                {
+                    g.FillPath(br, p);
+                }
+            }
         }
 
         private static void DrawRadialGlow(Graphics g, Rectangle bounds, Color centerColor)
         {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
             using (GraphicsPath path = new GraphicsPath())
             {
                 path.AddEllipse(bounds);
@@ -576,27 +753,6 @@ namespace CommentBotUI
                     pgb.SurroundColors = new Color[] { Color.FromArgb(0, centerColor) };
                     g.FillPath(pgb, path);
                 }
-            }
-        }
-
-        private static void DrawSparkle(Graphics g, float cx, float cy, float r, Color c1, Color c2)
-        {
-            float inner = r * 0.28f;
-            PointF[] pts = new PointF[]
-            {
-                new PointF(cx, cy - r),
-                new PointF(cx + inner, cy - inner),
-                new PointF(cx + r, cy),
-                new PointF(cx + inner, cy + inner),
-                new PointF(cx, cy + r),
-                new PointF(cx - inner, cy + inner),
-                new PointF(cx - r, cy),
-                new PointF(cx - inner, cy - inner)
-            };
-            RectangleF rect = new RectangleF(cx - r, cy - r, r * 2, r * 2);
-            using (LinearGradientBrush br = new LinearGradientBrush(rect, c1, c2, 45f))
-            {
-                g.FillPolygon(br, pts);
             }
         }
 
@@ -610,8 +766,9 @@ namespace CommentBotUI
             l.Font = fontLabel;
             l.ForeColor = TextSecondary;
             l.BackColor = Color.Transparent;
+            l.TextAlign = ContentAlignment.MiddleLeft;
             l.Location = new Point(x, y);
-            l.Size = new Size(w, 17);
+            l.Size = new Size(w, 19);
             return l;
         }
 
@@ -622,8 +779,9 @@ namespace CommentBotUI
             l.Font = fontBase;
             l.ForeColor = TextPrimary;
             l.BackColor = Color.Transparent;
+            l.TextAlign = ContentAlignment.MiddleLeft;
             l.Location = new Point(x, y);
-            l.Size = new Size(w, 20);
+            l.Size = new Size(w, 30);
             return l;
         }
 
@@ -634,8 +792,9 @@ namespace CommentBotUI
             l.Font = fontLabel;
             l.ForeColor = TextSecondary;
             l.BackColor = Color.Transparent;
+            l.TextAlign = ContentAlignment.MiddleLeft;
             l.Location = new Point(x, y);
-            l.Size = new Size(w, 20);
+            l.Size = new Size(w, 30);
             return l;
         }
 
@@ -1112,74 +1271,159 @@ namespace CommentBotUI
             return sb.ToString();
         }
 
-        private void OnDoubaoWrite(object sender, EventArgs e)
+
+        private bool TryDoubaoAuto(string promptText)
         {
-            string url = tbUrl.Text.Trim();
-            string prompt =
-                "根据下面这条内容写 70 条真实用户评论，每行一条。\r\n" +
-                "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
-                "不要 emoji、不要编号、不要引号、不要重复句式。\r\n" +
-                "内容：\r\n" + (string.IsNullOrEmpty(url) ? "（把视频链接或内容简介粘在这里）" : url);
-
-            try { Clipboard.SetText(prompt); } catch { }
-            try { Process.Start("https://www.doubao.com/chat/"); } catch { }
-
-            var f = new Form();
-            f.Text = "豆包写文案";
-            f.Size = new Size(720, 540);
-            f.StartPosition = FormStartPosition.CenterParent;
-            f.BackColor = BgWindow; f.ForeColor = TextPrimary; f.Font = fontBase;
-            f.FormBorderStyle = FormBorderStyle.FixedDialog;
-            f.MaximizeBox = false;
-
-            var lbl = new Label();
-            lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
-            lbl.AutoSize = false; lbl.Size = new Size(660, 44); lbl.Location = new Point(16, 12);
-            lbl.ForeColor = TextSecondary;
-
-            var box = new TextBox();
-            box.Multiline = true; box.ScrollBars = ScrollBars.Vertical;
-            box.Location = new Point(16, 62); box.Size = new Size(670, 370);
-            box.BackColor = BgCardTop; box.ForeColor = TextPrimary; box.BorderStyle = BorderStyle.FixedSingle;
-            box.Font = fontMono;
-
-            var ok = new Button();
-            ok.Text = "生成文案"; ok.Location = new Point(500, 450); ok.Size = new Size(110, 34);
-            ok.BackColor = AccentPink; ok.ForeColor = TextOnNeon; ok.FlatStyle = FlatStyle.Flat; ok.FlatAppearance.BorderSize = 0;
-            var cancel = new Button();
-            cancel.Text = "取消"; cancel.Location = new Point(620, 450); cancel.Size = new Size(66, 34);
-            cancel.BackColor = BgCardTop; cancel.ForeColor = TextPrimary; cancel.FlatStyle = FlatStyle.Flat;
-
-            f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
-            ok.Click += delegate
+            try
             {
-                string raw = box.Text ?? "";
-                var lines = raw.Replace("\r", "").Split('\n');
-                var keep = new List<string>();
-                foreach (var l0 in lines)
+                Directory.CreateDirectory(Path.Combine(ROOT, "out"));
+                string promptPath = Path.Combine(ROOT, @"out\prompt-auto.txt");
+                File.WriteAllText(promptPath, promptText, new UTF8Encoding(false));
+
+                if (!PortAlive(9333))
+                {
+                    string dir = Path.Combine(ROOT, "profile-e");
+                    try
+                    {
+                        Process.Start(ChromeExe(), "--remote-debugging-port=9333 --user-data-dir=\"" + dir + "\" --no-first-run --no-default-browser-check --new-window https://www.doubao.com/chat/");
+                        Log("已打开豆包窗口（profile-e），等待加载…");
+                    }
+                    catch { }
+                    for (int i = 0; i < 25 && !PortAlive(9333); i++) System.Threading.Thread.Sleep(1000);
+                    System.Threading.Thread.Sleep(6000);
+                }
+                if (!PortAlive(9333)) { Log("9333 调试端口不可用，转手工粘贴。"); return false; }
+
+                string nodeExe = (!nodeInSystemPath && !string.IsNullOrEmpty(detectedNodePath) && File.Exists(detectedNodePath))
+                    ? ("\"" + detectedNodePath + "\"") : "node";
+                string outTxt = Path.Combine(ROOT, @"out\doubao-auto.txt");
+                try { if (File.Exists(outTxt)) File.Delete(outTxt); } catch { }
+
+                Log("正在让豆包生成（最多 ~3 分钟）…");
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe",
+                    "-NoProfile -ExecutionPolicy Bypass -Command \"Set-Location '" + ROOT + "'; & " + nodeExe +
+                    " src\\gen-doubao.js --cdp http://127.0.0.1:9333 --prompt out\\prompt-auto.txt --out out\\doubao-auto.txt *> out\\doubao-auto.log\"");
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                using (Process p = Process.Start(psi))
+                {
+                    p.WaitForExit(240000);
+                }
+
+                if (!File.Exists(outTxt)) { Log("豆包自动化没产出（看 out\\doubao-auto.log），转手工粘贴。"); return false; }
+
+                var seen = new HashSet<string>();
+                var uniq = new List<string>();
+                foreach (var l0 in File.ReadAllLines(outTxt, Encoding.UTF8))
                 {
                     string l = (l0 ?? "").Trim();
                     if (l.Length == 0) continue;
                     l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
                     if (l.Length == 0) continue;
-                    keep.Add(l);
+                    if (seen.Add(l)) uniq.Add(l);
                 }
-                var seen = new HashSet<string>();
-                var uniq = new List<string>();
-                foreach (var k in keep) if (seen.Add(k)) uniq.Add(k);
-                if (uniq.Count == 0) { Log("豆包返回里没有可用行"); return; }
+                if (uniq.Count < 5) { Log("豆包产出太少（" + uniq.Count + " 条），转手工粘贴。"); return false; }
 
-                Directory.CreateDirectory(Path.Combine(ROOT, "out"));
                 string path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
                 var sb = new StringBuilder();
                 foreach (var u in uniq) sb.AppendLine("{\"text\":\"" + JsonEscape(u) + "\"}");
                 File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
                 tbFile.Text = path;
-                Log("文案已生成：" + uniq.Count + " 条 → " + path);
-                f.Close();
-            };
-            cancel.Click += delegate { f.Close(); };
-            f.ShowDialog(this);
+                Log("豆包自动生成：" + uniq.Count + " 条 → " + path);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log("豆包自动化出错: " + ex.Message + "（转手工粘贴）");
+                return false;
+            }
+        }
+
+        private void OnDoubaoWrite(object sender, EventArgs e)
+        {
+            string url = tbUrl.Text.Trim();
+            string prompt =
+                "我在做活动口碑素材整理，请按下面这条视频/笔记文案写 70 条网友会留的留言，每行一条。\r\n" +
+                "写法要求：口语化，不要书面语；长度混着来（短句/中句/长句）；大约三成句子结尾不带标点；" +
+                "不要 emoji、不要编号、不要引号、不要重复句式。\r\n" +
+                "内容：\r\n" + (string.IsNullOrEmpty(url) ? "（把视频链接或内容简介粘在这里）" : url);
+
+            if (TryDoubaoAuto(prompt)) return;
+
+            try { Clipboard.SetText(prompt); } catch { }
+            try { Process.Start("https://www.doubao.com/chat/"); } catch { }
+
+            using (Form f = new Form())
+            {
+                f.Text = "豆包写文案";
+                f.ClientSize = new Size(704, 502);
+                f.AutoScaleMode = AutoScaleMode.None;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.BackColor = BgWindow; f.ForeColor = TextPrimary; f.Font = fontBase;
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.MaximizeBox = false;
+                f.MinimizeBox = false;
+                f.HandleCreated += delegate { ApplyDarkTitleBar(f.Handle); };
+                f.Paint += delegate(object s, PaintEventArgs pe)
+                {
+                    Rectangle r = new Rectangle(0, 0, f.ClientSize.Width, Math.Max(3, S(3)));
+                    using (LinearGradientBrush br = new LinearGradientBrush(r, AccentPink, AccentCyan, 0f))
+                    {
+                        pe.Graphics.FillRectangle(br, r);
+                    }
+                };
+
+                Label lbl = new Label();
+                lbl.Text = "提示词已复制到剪贴板，豆包已在浏览器打开。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
+                lbl.AutoSize = false; lbl.Size = new Size(668, 44); lbl.Location = new Point(18, 14);
+                lbl.ForeColor = TextSecondary;
+
+                TextBox box = new TextBox();
+                box.Multiline = true; box.ScrollBars = ScrollBars.Vertical;
+                box.Location = new Point(18, 64); box.Size = new Size(668, 372);
+                box.BackColor = BgCardTop; box.ForeColor = TextPrimary; box.BorderStyle = BorderStyle.FixedSingle;
+                box.Font = fontMono;
+                box.HandleCreated += delegate { ApplyDarkScrollbar(box.Handle); };
+
+                NeonButton ok = new NeonButton();
+                ok.Text = "生成文案"; ok.Font = fontButtonBold; ok.Style = NeonButtonStyle.PrimaryNeon;
+                ok.Location = new Point(494, 450); ok.Size = new Size(112, 36);
+                NeonButton cancel = new NeonButton();
+                cancel.Text = "取 消"; cancel.Font = fontButton; cancel.Style = NeonButtonStyle.GhostViolet;
+                cancel.Location = new Point(614, 450); cancel.Size = new Size(72, 36);
+
+                f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
+                ok.Click += delegate
+                {
+                    string raw = box.Text ?? "";
+                    var lines = raw.Replace("\r", "").Split('\n');
+                    var keep = new List<string>();
+                    foreach (var l0 in lines)
+                    {
+                        string l = (l0 ?? "").Trim();
+                        if (l.Length == 0) continue;
+                        l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
+                        if (l.Length == 0) continue;
+                        keep.Add(l);
+                    }
+                    var seen = new HashSet<string>();
+                    var uniq = new List<string>();
+                    foreach (var k in keep) if (seen.Add(k)) uniq.Add(k);
+                    if (uniq.Count == 0) { Log("豆包返回里没有可用行"); return; }
+
+                    Directory.CreateDirectory(Path.Combine(ROOT, "out"));
+                    string path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
+                    var sb = new StringBuilder();
+                    foreach (var u in uniq) sb.AppendLine("{\"text\":\"" + JsonEscape(u) + "\"}");
+                    File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                    tbFile.Text = path;
+                    Log("文案已生成：" + uniq.Count + " 条 → " + path);
+                    f.Close();
+                };
+                cancel.Click += delegate { f.Close(); };
+                ScaleDialogForm(f, 704, 502);
+                f.ShowDialog(this);
+            }
         }
 
         private void OnStop(object sender, EventArgs e)
@@ -1217,6 +1461,7 @@ namespace CommentBotUI
             {
                 f.Text = "新建账号";
                 f.ClientSize = new Size(430, 152);
+                f.AutoScaleMode = AutoScaleMode.None;
                 f.FormBorderStyle = FormBorderStyle.FixedDialog;
                 f.MaximizeBox = false;
                 f.MinimizeBox = false;
@@ -1227,7 +1472,7 @@ namespace CommentBotUI
                 f.HandleCreated += delegate { ApplyDarkTitleBar(f.Handle); };
                 f.Paint += delegate(object s, PaintEventArgs pe)
                 {
-                    Rectangle r = new Rectangle(0, 0, f.ClientSize.Width, 3);
+                    Rectangle r = new Rectangle(0, 0, f.ClientSize.Width, Math.Max(3, S(3)));
                     using (LinearGradientBrush br = new LinearGradientBrush(r, AccentPink, AccentCyan, 0f))
                     {
                         pe.Graphics.FillRectangle(br, r);
@@ -1238,8 +1483,9 @@ namespace CommentBotUI
                 l.Text = text;
                 l.Font = fontLabel;
                 l.ForeColor = TextSecondary;
-                l.AutoSize = true;
-                l.Location = new Point(20, 20);
+                l.AutoSize = false;
+                l.Location = new Point(20, 18);
+                l.Size = new Size(390, 22);
                 f.Controls.Add(l);
 
                 DarkTextBox t = new DarkTextBox();
@@ -1274,6 +1520,7 @@ namespace CommentBotUI
                     else if (ke.KeyCode == Keys.Escape) { f.DialogResult = DialogResult.Cancel; f.Close(); }
                 };
 
+                ScaleDialogForm(f, 430, 152);
                 return f.ShowDialog(this) == DialogResult.OK ? t.Text : null;
             }
         }
@@ -1286,14 +1533,18 @@ namespace CommentBotUI
                 if (tip != null) tip.Dispose();
                 if (fontTitle != null) fontTitle.Dispose();
                 if (fontSubtitle != null) fontSubtitle.Dispose();
+                if (fontTech != null) fontTech.Dispose();
                 if (fontSection != null) fontSection.Dispose();
+                if (fontSectionNum != null) fontSectionNum.Dispose();
                 if (fontBase != null) fontBase.Dispose();
+                if (fontNumeric != null) fontNumeric.Dispose();
                 if (fontLabel != null) fontLabel.Dispose();
                 if (fontButton != null) fontButton.Dispose();
                 if (fontButtonBold != null) fontButtonBold.Dispose();
                 if (fontBadge != null) fontBadge.Dispose();
                 if (fontKeycap != null) fontKeycap.Dispose();
                 if (fontMono != null) fontMono.Dispose();
+                if (fontEnvTag != null) fontEnvTag.Dispose();
             }
             base.Dispose(disposing);
         }
@@ -1316,6 +1567,11 @@ namespace CommentBotUI
         public static GraphicsPath CreateRoundRect(RectangleF rect, float radius)
         {
             GraphicsPath path = new GraphicsPath();
+            if (rect.Width <= 0.1f || rect.Height <= 0.1f)
+            {
+                path.AddRectangle(new RectangleF(rect.X, rect.Y, Math.Max(0.1f, rect.Width), Math.Max(0.1f, rect.Height)));
+                return path;
+            }
             float d = radius * 2f;
             if (d > rect.Width) d = rect.Width;
             if (d > rect.Height) d = rect.Height;
@@ -1333,9 +1589,26 @@ namespace CommentBotUI
             return path;
         }
 
+        // 绝区零风格斜切平行四边形胶囊
+        public static GraphicsPath CreateSlantedPill(RectangleF rect, float slant)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float sl = Math.Min(slant, rect.Width * 0.28f);
+            if (sl < 0.5f) sl = 0f;
+            PointF[] pts = new PointF[]
+            {
+                new PointF(rect.Left + sl, rect.Top),
+                new PointF(rect.Right, rect.Top),
+                new PointF(rect.Right - sl, rect.Bottom),
+                new PointF(rect.Left, rect.Bottom)
+            };
+            path.AddPolygon(pts);
+            return path;
+        }
+
         public static void DrawGlowDot(Graphics g, float cx, float cy, float r, Color color)
         {
-            using (SolidBrush halo = new SolidBrush(Color.FromArgb(55, color)))
+            using (SolidBrush halo = new SolidBrush(Color.FromArgb(58, color)))
             {
                 g.FillEllipse(halo, cx - r * 1.9f, cy - r * 1.9f, r * 3.8f, r * 3.8f);
             }
@@ -1344,24 +1617,220 @@ namespace CommentBotUI
                 g.FillEllipse(core, cx - r, cy - r, r * 2f, r * 2f);
             }
         }
+
+        // 「妄想天使」霓虹四芒星
+        public static void DrawSparkle(Graphics g, float cx, float cy, float r, Color primaryColor, Color secondaryColor)
+        {
+            if (r <= 0.5f) return;
+
+            // 外层微光（尺寸足够时）
+            if (r >= 4f)
+            {
+                using (SolidBrush halo = new SolidBrush(Color.FromArgb(Math.Min(45, primaryColor.A / 4), primaryColor)))
+                {
+                    float hr = r * 1.15f;
+                    g.FillEllipse(halo, cx - hr, cy - hr, hr * 2f, hr * 2f);
+                }
+            }
+
+            float k1 = r * 0.14f;
+            float k2 = r * 0.24f;
+            using (GraphicsPath star = new GraphicsPath())
+            {
+                star.AddBezier(cx, cy - r, cx + k1, cy - k2, cx + k2, cy - k1, cx + r, cy);
+                star.AddBezier(cx + r, cy, cx + k2, cy + k1, cx + k1, cy + k2, cx, cy + r);
+                star.AddBezier(cx, cy + r, cx - k1, cy + k2, cx - k2, cy + k1, cx - r, cy);
+                star.AddBezier(cx - r, cy, cx - k2, cy - k1, cx - k1, cy - k2, cx, cy - r);
+                star.CloseFigure();
+
+                RectangleF bounds = new RectangleF(cx - r - 0.5f, cy - r - 0.5f, Math.Max(2f, r * 2f + 1f), Math.Max(2f, r * 2f + 1f));
+                using (LinearGradientBrush br = new LinearGradientBrush(bounds, primaryColor, secondaryColor, 45f))
+                {
+                    g.FillPath(br, star);
+                }
+            }
+        }
     }
 
     // ============================================================
-    // 自绘控件 1：圆角玻璃卡片面板（带顶部高光与霓虹指示条）
+    // 自绘控件 0A：顶部舞台主标题（斜体加大字距 + 粉青霓虹渐变 + 四芒星分隔）
     // ============================================================
-    internal class RoundedCardPanel : Panel
+    internal class StageTitleControl : Control
     {
-        public Color AccentColor;
-        public string SectionTitle;
-        public Font SectionFont;
-        public string SectionRightHint;
-        public Font SectionHintFont;
-        public bool HasDivider;
-        public int DividerY;
+        private const string BrandText = "妄想天使";
+        private const string AppText = "评论助手";
 
-        public RoundedCardPanel()
+        public StageTitleControl()
         {
-            AccentColor = MainForm.AccentCyan;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw |
+                ControlStyles.UserPaint |
+                ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        private GraphicsPath BuildTrackedPath(Graphics g, string text, FontStyle style, float trackingPx, out float advanceWidth)
+        {
+            GraphicsPath combined = new GraphicsPath();
+            advanceWidth = 0f;
+            if (string.IsNullOrEmpty(text)) return combined;
+
+            float emSizePx = Font.SizeInPoints * g.DpiY / 72f;
+            float x = 0f;
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    string ch = text.Substring(i, 1);
+                    using (GraphicsPath gp = new GraphicsPath())
+                    {
+                        gp.AddString(ch, Font.FontFamily, (int)style, emSizePx, new PointF(0f, 0f), sf);
+                        RectangleF b = gp.GetBounds();
+                        if (b.Width > 0.1f && b.Height > 0.1f)
+                        {
+                            using (Matrix m = new Matrix())
+                            {
+                                m.Translate(x - b.Left, 0f);
+                                gp.Transform(m);
+                            }
+                            combined.AddPath(gp, false);
+                            x += b.Width + (i < text.Length - 1 ? trackingPx : 0f);
+                        }
+                        else
+                        {
+                            x += emSizePx * 0.35f;
+                        }
+                    }
+                }
+            }
+            advanceWidth = x;
+            return combined;
+        }
+
+        public int MeasureIdealWidth(Graphics g)
+        {
+            float s = MainForm.DpiScale;
+            float brandW, appW;
+            using (GraphicsPath p1 = BuildTrackedPath(g, BrandText, FontStyle.Bold | FontStyle.Italic, 2.4f * s, out brandW))
+            using (GraphicsPath p2 = BuildTrackedPath(g, AppText, FontStyle.Bold | FontStyle.Italic, 1.4f * s, out appW))
+            {
+                float sepSpan = 24f * s;
+                float total = 2f * s + brandW + sepSpan + appW + 10f * s;
+                return (int)Math.Ceiling(total);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            float s = MainForm.DpiScale;
+
+            float brandW, appW;
+            using (GraphicsPath pBrand = BuildTrackedPath(g, BrandText, FontStyle.Bold | FontStyle.Italic, 2.4f * s, out brandW))
+            using (GraphicsPath pApp = BuildTrackedPath(g, AppText, FontStyle.Bold | FontStyle.Italic, 1.4f * s, out appW))
+            {
+                RectangleF b1 = pBrand.GetBounds();
+                RectangleF b2 = pApp.GetBounds();
+                if (b1.Width <= 0.1f || b2.Width <= 0.1f) return;
+
+                float topRef = Math.Min(b1.Top, b2.Top);
+                float botRef = Math.Max(b1.Bottom, b2.Bottom);
+                float midGlyphY = (topRef + botRef) * 0.5f;
+                float shiftY = (Height * 0.5f) - midGlyphY;
+
+                float xBrand = 2f * s;
+                float sepSpan = 24f * s;
+                float xStar = xBrand + brandW + sepSpan * 0.5f;
+                float xApp = xBrand + brandW + sepSpan;
+
+                using (Matrix m1 = new Matrix())
+                {
+                    m1.Translate(xBrand, shiftY);
+                    pBrand.Transform(m1);
+                }
+                using (Matrix m2 = new Matrix())
+                {
+                    m2.Translate(xApp, shiftY);
+                    pApp.Transform(m2);
+                }
+
+                // 1) 「妄想天使」外层粉青霓虹辉光 + 锐利粉→紫→青渐变填充
+                RectangleF brandBounds = pBrand.GetBounds();
+                RectangleF gradRect1 = RectangleF.Inflate(brandBounds, 2f * s, 2f * s);
+                if (gradRect1.Width > 1f && gradRect1.Height > 1f)
+                {
+                    using (Pen glowOuter = new Pen(Color.FromArgb(34, MainForm.AccentPink), Math.Max(2f, 3.8f * s)))
+                    {
+                        glowOuter.LineJoin = LineJoin.Round;
+                        g.DrawPath(glowOuter, pBrand);
+                    }
+                    using (Pen glowInner = new Pen(Color.FromArgb(44, MainForm.AccentCyan), Math.Max(1.2f, 1.8f * s)))
+                    {
+                        glowInner.LineJoin = LineJoin.Round;
+                        g.DrawPath(glowInner, pBrand);
+                    }
+                    using (LinearGradientBrush br1 = new LinearGradientBrush(gradRect1, MainForm.AccentPink, MainForm.AccentCyan, 6f))
+                    {
+                        ColorBlend cb = new ColorBlend(4);
+                        cb.Colors = new Color[]
+                        {
+                            Color.FromArgb(0xFF, 0x5C, 0xC4),
+                            Color.FromArgb(0xFF, 0x8F, 0xE2),
+                            Color.FromArgb(0xB8, 0x90, 0xFF),
+                            Color.FromArgb(0x52, 0xF0, 0xFF)
+                        };
+                        cb.Positions = new float[] { 0f, 0.36f, 0.68f, 1f };
+                        br1.InterpolationColors = cb;
+                        g.FillPath(br1, pBrand);
+                    }
+                }
+
+                // 2) 中央霓虹四芒星分隔符
+                float starY = Height * 0.5f;
+                DrawUtil.DrawSparkle(g, xStar, starY, 5.2f * s, MainForm.AccentCyan, MainForm.AccentPink);
+                using (SolidBrush dotCore = new SolidBrush(Color.FromArgb(230, 255, 250, 255)))
+                {
+                    float cr = 1.2f * s;
+                    g.FillEllipse(dotCore, xStar - cr, starY - cr, cr * 2f, cr * 2f);
+                }
+
+                // 3) 「评论助手」冰白柔紫渐变（轻阴影提可读性）
+                RectangleF appBounds = pApp.GetBounds();
+                RectangleF gradRect2 = RectangleF.Inflate(appBounds, 2f * s, 2f * s);
+                if (gradRect2.Width > 1f && gradRect2.Height > 1f)
+                {
+                    using (GraphicsPath shadow = (GraphicsPath)pApp.Clone())
+                    using (Matrix sm = new Matrix())
+                    using (SolidBrush sbr = new SolidBrush(Color.FromArgb(95, 0x07, 0x04, 0x12)))
+                    {
+                        sm.Translate(1.2f * s, 1.4f * s);
+                        shadow.Transform(sm);
+                        g.FillPath(sbr, shadow);
+                    }
+                    using (LinearGradientBrush br2 = new LinearGradientBrush(gradRect2, Color.FromArgb(0xFF, 0xFA, 0xFF), Color.FromArgb(0xD4, 0xC8, 0xFF), LinearGradientMode.Vertical))
+                    {
+                        g.FillPath(br2, pApp);
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // 自绘控件 0B：顶部副标题（Bahnschrift 英文舞台标牌 + 中文副标题）
+    // ============================================================
+    internal class StageSubtitleControl : Control
+    {
+        public Font TechFont;
+        public Font SubFont;
+
+        public StageSubtitleControl()
+        {
             SetStyle(
                 ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer |
@@ -1375,9 +1844,84 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 10f))
+            Font tf = TechFont ?? Font;
+            Font sf = SubFont ?? Font;
+            TextFormatFlags measureFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+            string prefix = "// ";
+            string techTag = "ANGELS OF DELUSION";
+            string sep = "  /  ";
+            string subDesc = "一周年纪念版 · 抖音 / 小红书多账号自动评论工具";
+
+            Size szPre = TextRenderer.MeasureText(g, prefix, tf, Size.Empty, measureFlags);
+            Size szTag = TextRenderer.MeasureText(g, techTag, tf, Size.Empty, measureFlags);
+            Size szSep = TextRenderer.MeasureText(g, sep, tf, Size.Empty, measureFlags);
+
+            int curX = 0;
+            TextRenderer.DrawText(
+                g, prefix, tf, new Rectangle(curX, 0, szPre.Width + MainForm.S(4), Height), MainForm.AccentPink,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            curX += szPre.Width;
+
+            TextRenderer.DrawText(
+                g, techTag, tf, new Rectangle(curX, 0, szTag.Width + MainForm.S(6), Height), MainForm.AccentCyan,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            curX += szTag.Width + MainForm.S(2);
+
+            TextRenderer.DrawText(
+                g, sep, tf, new Rectangle(curX, 0, szSep.Width + MainForm.S(4), Height), Color.FromArgb(0xFF, 0x6B, 0xC6),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            curX += szSep.Width;
+
+            int remW = Math.Max(MainForm.S(40), Width - curX);
+            TextRenderer.DrawText(
+                g, subDesc, sf, new Rectangle(curX, 0, remW, Height), MainForm.TextSecondary,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // ============================================================
+    // 自绘控件 1：圆角玻璃卡片面板（带 01/02/03 编号、粉青光晕、霓虹高光与星芒）
+    // ============================================================
+    internal class RoundedCardPanel : Panel
+    {
+        public Color AccentColor;
+        public Color SecondaryAccent;
+        public string SectionIndex;
+        public Font SectionIndexFont;
+        public string SectionTitle;
+        public Font SectionFont;
+        public string SectionRightHint;
+        public Font SectionHintFont;
+        public bool HasDivider;
+        public int DividerY;
+
+        public RoundedCardPanel()
+        {
+            AccentColor = MainForm.AccentCyan;
+            SecondaryAccent = MainForm.AccentPink;
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw |
+                ControlStyles.UserPaint |
+                ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
+
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 10f * s))
             {
                 // 垂直渐变紫幕底色
                 using (LinearGradientBrush bg = new LinearGradientBrush(
@@ -1386,62 +1930,141 @@ namespace CommentBotUI
                     g.FillPath(bg, path);
                 }
 
-                // 左上角柔和霓虹点缀光晕（裁剪在卡片圆角内）
+                // 左上 + 右上粉青对撞霓虹光晕（裁剪在卡片圆角内）
                 Region prevClip = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
                 using (GraphicsPath gp = new GraphicsPath())
                 {
-                    gp.AddEllipse(-30, -30, 210, 90);
+                    gp.AddEllipse(-30f * s, -32f * s, 230f * s, 96f * s);
                     using (PathGradientBrush pgb = new PathGradientBrush(gp))
                     {
-                        pgb.CenterColor = Color.FromArgb(20, AccentColor);
+                        pgb.CenterColor = Color.FromArgb(24, AccentColor);
                         pgb.SurroundColors = new Color[] { Color.FromArgb(0, AccentColor) };
                         g.FillPath(pgb, gp);
                     }
                 }
+                using (GraphicsPath gp2 = new GraphicsPath())
+                {
+                    gp2.AddEllipse(Width - 190f * s, -36f * s, 220f * s, 88f * s);
+                    using (PathGradientBrush pgb2 = new PathGradientBrush(gp2))
+                    {
+                        pgb2.CenterColor = Color.FromArgb(16, SecondaryAccent);
+                        pgb2.SurroundColors = new Color[] { Color.FromArgb(0, SecondaryAccent) };
+                        g.FillPath(pgb2, gp2);
+                    }
+                }
                 g.Clip = prevClip;
 
-                // 1px 外描边
-                using (Pen border = new Pen(MainForm.BorderSubtle, 1f))
+                // 外描边
+                using (Pen border = new Pen(MainForm.BorderSubtle, pw))
                 {
                     g.DrawPath(border, path);
                 }
 
-                // 顶部内高光细线（玻璃浮层质感）
-                using (Pen hi = new Pen(Color.FromArgb(28, 220, 205, 255), 1f))
+                // 顶部粉青渐隐霓虹高光细线（舞台玻璃浮层质感）
+                RectangleF topLineRect = new RectangleF(12f * s, 1.5f * s, Math.Max(4f, Width - 24f * s), Math.Max(1.5f, 1.2f * s));
+                using (LinearGradientBrush hiBr = new LinearGradientBrush(topLineRect, AccentColor, SecondaryAccent, LinearGradientMode.Horizontal))
                 {
-                    g.DrawLine(hi, 12, 1.5f, Width - 12, 1.5f);
+                    ColorBlend cb = new ColorBlend(4);
+                    cb.Colors = new Color[]
+                    {
+                        Color.FromArgb(100, AccentColor),
+                        Color.FromArgb(46, 220, 205, 255),
+                        Color.FromArgb(30, 220, 205, 255),
+                        Color.FromArgb(72, SecondaryAccent)
+                    };
+                    cb.Positions = new float[] { 0f, 0.25f, 0.78f, 1f };
+                    hiBr.InterpolationColors = cb;
+                    using (Pen hi = new Pen(hiBr, pw))
+                    {
+                        g.DrawLine(hi, topLineRect.Left, topLineRect.Top, topLineRect.Right, topLineRect.Top);
+                    }
+                }
+
+                // 右下角微弱赛博折角装饰线
+                float tickLen = 8f * s;
+                float pad = 5.5f * s;
+                using (Pen tickPen = new Pen(Color.FromArgb(65, SecondaryAccent), pw))
+                {
+                    g.DrawLine(tickPen, Width - pad - tickLen, Height - pad, Width - pad, Height - pad);
+                    g.DrawLine(tickPen, Width - pad, Height - pad - tickLen, Width - pad, Height - pad);
                 }
             }
 
-            // 分区标题（霓虹小竖条 + 文字）
-            if (!string.IsNullOrEmpty(SectionTitle))
+            // 分区标题行（左竖条 + 01/02/03 斜切编号胶囊 + 标题文字）
+            int headerTop = MainForm.S(5);
+            int headerH = MainForm.S(22);
+            float curX = 14f * s;
+
+            if (!string.IsNullOrEmpty(SectionTitle) || !string.IsNullOrEmpty(SectionIndex))
             {
-                using (GraphicsPath bar = DrawUtil.CreateRoundRect(new RectangleF(14f, 11f, 3.2f, 13f), 1.6f))
-                using (SolidBrush barBr = new SolidBrush(AccentColor))
+                RectangleF barRect = new RectangleF(curX, 9f * s, 3.2f * s, 14f * s);
+                using (GraphicsPath bar = DrawUtil.CreateRoundRect(barRect, 1.6f * s))
+                using (LinearGradientBrush barBr = new LinearGradientBrush(barRect, AccentColor, SecondaryAccent, LinearGradientMode.Vertical))
                 {
                     g.FillPath(barBr, bar);
                 }
+                curX += 8f * s;
 
-                Font sf = SectionFont ?? Font;
-                TextRenderer.DrawText(
-                    g, SectionTitle, sf, new Rectangle(23, 8, 240, 20), AccentColor,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                // 01 / 02 / 03 绝区零斜切编号块
+                if (!string.IsNullOrEmpty(SectionIndex))
+                {
+                    Font nf = SectionIndexFont ?? SectionFont ?? Font;
+                    Size idxSz = TextRenderer.MeasureText(
+                        g, SectionIndex, nf, Size.Empty,
+                        TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                    float chipW = Math.Max(28f * s, idxSz.Width + 12f * s);
+                    float chipH = Math.Min(headerH - 2f * s, Math.Max(17f * s, idxSz.Height + 2f * s));
+                    float chipY = headerTop + (headerH - chipH) * 0.5f;
+                    RectangleF chipRect = new RectangleF(curX, chipY, chipW, chipH);
+
+                    using (GraphicsPath chip = DrawUtil.CreateSlantedPill(chipRect, 4f * s))
+                    using (SolidBrush chipBg = new SolidBrush(Color.FromArgb(36, AccentColor)))
+                    using (Pen chipPen = new Pen(Color.FromArgb(145, AccentColor), pw))
+                    {
+                        g.FillPath(chipBg, chip);
+                        g.DrawPath(chipPen, chip);
+                    }
+                    TextRenderer.DrawText(
+                        g, SectionIndex, nf, Rectangle.Round(chipRect), AccentColor,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    curX = chipRect.Right + 7f * s;
+                }
+
+                if (!string.IsNullOrEmpty(SectionTitle))
+                {
+                    Font sf = SectionFont ?? Font;
+                    int titleX = (int)Math.Round(curX);
+                    int titleW = Math.Max(MainForm.S(120), Width / 2 - titleX + MainForm.S(40));
+                    TextRenderer.DrawText(
+                        g, SectionTitle, sf, new Rectangle(titleX, headerTop, titleW, headerH), MainForm.TextPrimary,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                }
             }
 
-            // 右上角弱提示
+            // 右上角舞台弱提示 + 迷你四芒星
             if (!string.IsNullOrEmpty(SectionRightHint))
             {
+                float starCx = Width - 16f * s;
+                float starCy = headerTop + headerH * 0.5f;
+                DrawUtil.DrawSparkle(g, starCx, starCy, 3.6f * s, SecondaryAccent, AccentColor);
+
                 Font hf = SectionHintFont ?? Font;
+                int hintRightPad = MainForm.S(25);
+                int hintLeft = Width / 2 - MainForm.S(40);
+                int hintW = Math.Max(MainForm.S(80), Width - hintLeft - hintRightPad);
                 TextRenderer.DrawText(
-                    g, SectionRightHint, hf, new Rectangle(Width - 240, 8, 224, 20), MainForm.TextMuted,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+                    g, SectionRightHint, hf, new Rectangle(hintLeft, headerTop, hintW, headerH), MainForm.TextMuted,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
 
-            // 可选内部分隔线（中间实、两端渐隐）
-            if (HasDivider && DividerY > 0 && DividerY < Height)
+            // 可选内部分隔线（按 DPI 缩放 DividerY，中间实、两端渐隐）
+            int scaledDivY = MainForm.S(DividerY);
+            if (HasDivider && scaledDivY > 0 && scaledDivY < Height)
             {
-                Rectangle divRect = new Rectangle(16, DividerY, Width - 32, 1);
+                int divPad = MainForm.S(16);
+                int divH = Math.Max(1, MainForm.S(1));
+                Rectangle divRect = new Rectangle(divPad, scaledDivY, Math.Max(4, Width - divPad * 2), divH);
                 using (LinearGradientBrush dbr = new LinearGradientBrush(divRect, Color.Transparent, Color.Transparent, 0f))
                 {
                     ColorBlend cb = new ColorBlend(4);
@@ -1461,12 +2084,13 @@ namespace CommentBotUI
     }
 
     // ============================================================
-    // 自绘控件 2：运行环境状态行（Node.js 检测状态条）
+    // 自绘控件 2：运行环境状态行（Node.js 检测状态条，全 DPI 自适应）
     // ============================================================
     internal class EnvStatusStrip : Panel
     {
         private string statusText;
         private Color indicatorColor;
+        public Font TagFont;
 
         public EnvStatusStrip()
         {
@@ -1492,9 +2116,13 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 9f))
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 9f * s))
             {
                 using (LinearGradientBrush bg = new LinearGradientBrush(
                     ClientRectangle, MainForm.BgEnvTop, MainForm.BgEnvBottom, LinearGradientMode.Vertical))
@@ -1505,50 +2133,59 @@ namespace CommentBotUI
                 // 左侧微光溢出
                 Region prevClip = g.Clip;
                 g.SetClip(path, CombineMode.Intersect);
+                int glowW = MainForm.S(156);
                 using (LinearGradientBrush sideGlow = new LinearGradientBrush(
-                    new Rectangle(0, 0, 140, Height),
-                    Color.FromArgb(26, indicatorColor),
+                    new Rectangle(0, 0, glowW, Height),
+                    Color.FromArgb(28, indicatorColor),
                     Color.FromArgb(0, indicatorColor),
                     LinearGradientMode.Horizontal))
                 {
-                    g.FillRectangle(sideGlow, 0, 0, 140, Height);
+                    g.FillRectangle(sideGlow, 0, 0, glowW, Height);
                 }
                 g.Clip = prevClip;
 
-                using (Pen border = new Pen(MainForm.BorderSubtle, 1f))
+                using (Pen border = new Pen(MainForm.BorderSubtle, pw))
                 {
                     g.DrawPath(border, path);
                 }
             }
 
             // 左侧状态竖条
-            using (GraphicsPath bar = DrawUtil.CreateRoundRect(new RectangleF(10f, 10f, 3f, Height - 20f), 1.5f))
+            float barPadY = 9f * s;
+            using (GraphicsPath bar = DrawUtil.CreateRoundRect(new RectangleF(10f * s, barPadY, 3.2f * s, Math.Max(4f, Height - barPadY * 2f)), 1.6f * s))
             using (SolidBrush br = new SolidBrush(indicatorColor))
             {
                 g.FillPath(br, bar);
             }
 
-            // ENV 标签小胶囊
-            RectangleF tagRect = new RectangleF(22f, 10f, 62f, 20f);
-            using (GraphicsPath tagPath = DrawUtil.CreateRoundRect(tagRect, 5f))
+            // ENV 标签小胶囊（按字体实测尺寸，不写死高度/宽度，彻底杜绝截字）
+            Font tf = TagFont ?? Font;
+            Size tagSz = TextRenderer.MeasureText(
+                g, "运行环境", tf, Size.Empty,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            float tagW = Math.Max(64f * s, tagSz.Width + 14f * s);
+            float tagH = Math.Min(Height - 10f * s, Math.Max(21f * s, tagSz.Height + 4f * s));
+            RectangleF tagRect = new RectangleF(22f * s, (Height - tagH) * 0.5f, tagW, tagH);
+            using (GraphicsPath tagPath = DrawUtil.CreateRoundRect(tagRect, 5f * s))
             using (SolidBrush tagBg = new SolidBrush(Color.FromArgb(0x1C, 0x16, 0x36)))
-            using (Pen tagPen = new Pen(Color.FromArgb(65, indicatorColor), 1f))
+            using (Pen tagPen = new Pen(Color.FromArgb(85, indicatorColor), pw))
             {
                 g.FillPath(tagBg, tagPath);
                 g.DrawPath(tagPen, tagPath);
             }
-            using (Font tagFont = new Font("Microsoft YaHei UI", 7.75f, FontStyle.Bold))
-            {
-                TextRenderer.DrawText(
-                    g, "运行环境", tagFont, Rectangle.Round(tagRect), MainForm.TextSecondary,
-                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
-            }
+            TextRenderer.DrawText(
+                g, "运行环境", tf, Rectangle.Round(tagRect), MainForm.TextSecondary,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
-            // 发光状态灯
-            DrawUtil.DrawGlowDot(g, 98f, Height / 2f, 3.6f, indicatorColor);
+            // 发光状态灯（紧随标签胶囊右侧）
+            float dotX = tagRect.Right + 13f * s;
+            DrawUtil.DrawGlowDot(g, dotX, Height * 0.5f, 3.6f * s, indicatorColor);
 
-            // Node.js 状态文字
-            Rectangle textRect = new Rectangle(110, 0, Width - 230, Height);
+            // Node.js 状态文字（右侧避让「安装 Node」按钮）
+            int textX = (int)Math.Ceiling(dotX + 11f * s);
+            int rightReserve = MainForm.S(126);
+            int textW = Math.Max(MainForm.S(40), Width - textX - rightReserve);
+            Rectangle textRect = new Rectangle(textX, 0, textW, Height);
             TextRenderer.DrawText(
                 g, statusText, Font, textRect, MainForm.TextPrimary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1556,7 +2193,7 @@ namespace CommentBotUI
     }
 
     // ============================================================
-    // 自绘控件 3：顶部一周年徽章 & 右上角运行状态胶囊
+    // 自绘控件 3：顶部一周年斜切霓虹徽章 & 右上角运行状态胶囊
     // ============================================================
     internal class AnniversaryBadge : Control
     {
@@ -1571,31 +2208,57 @@ namespace CommentBotUI
             BackColor = Color.Transparent;
         }
 
+        public int MeasureIdealWidth(Graphics g)
+        {
+            float s = MainForm.DpiScale;
+            Size sz = TextRenderer.MeasureText(
+                g, Text ?? "", Font, Size.Empty,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+            // 两侧斜切留白 + 左右两颗四芒星 + 呼吸感边距
+            return (int)Math.Ceiling(sz.Width + 46f * s);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1.15f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, Height / 2f))
+            if (Width <= 6 || Height <= 6) return;
+
+            RectangleF rect = new RectangleF(pw, pw, Width - pw * 2f - 0.5f, Height - pw * 2f - 0.5f);
+            float slant = 7f * s;
+            using (GraphicsPath path = DrawUtil.CreateSlantedPill(rect, slant))
             {
                 using (LinearGradientBrush bg = new LinearGradientBrush(
                     ClientRectangle,
-                    Color.FromArgb(0x13, 0x2A, 0x3E),
-                    Color.FromArgb(0x1B, 0x17, 0x3A),
+                    Color.FromArgb(0x2A, 0x13, 0x3D),
+                    Color.FromArgb(0x11, 0x2A, 0x40),
                     LinearGradientMode.Horizontal))
                 {
                     g.FillPath(bg, path);
                 }
-                using (Pen border = new Pen(MainForm.BadgeBorder, 1f))
+
+                // 粉青对撞霓虹描边
+                using (LinearGradientBrush rimBr = new LinearGradientBrush(
+                    ClientRectangle, MainForm.AccentPink, MainForm.AccentCyan, LinearGradientMode.Horizontal))
+                using (Pen border = new Pen(rimBr, pw))
                 {
                     g.DrawPath(border, path);
                 }
             }
 
+            // 左右点缀迷你四芒星（左玫粉、右冰青）
+            float cy = Height * 0.5f;
+            DrawUtil.DrawSparkle(g, 14f * s, cy, 3.6f * s, MainForm.AccentPink, Color.White);
+            DrawUtil.DrawSparkle(g, Width - 14f * s, cy, 3.6f * s, MainForm.AccentCyan, Color.White);
+
+            int padX = MainForm.S(18);
+            Rectangle textRect = new Rectangle(padX, 0, Math.Max(10, Width - padX * 2), Height);
             TextRenderer.DrawText(
-                g, Text, Font, ClientRectangle, MainForm.AccentCyan,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                g, Text, Font, textRect, Color.FromArgb(0x74, 0xF4, 0xFF),
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
 
@@ -1628,23 +2291,33 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1.1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, Height / 2f))
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, Height * 0.5f))
             {
-                using (SolidBrush bg = new SolidBrush(MainForm.StatusBg))
+                using (LinearGradientBrush bg = new LinearGradientBrush(
+                    ClientRectangle,
+                    Color.FromArgb(0x1D, 0x15, 0x37),
+                    MainForm.StatusBg,
+                    LinearGradientMode.Vertical))
                 {
                     g.FillPath(bg, path);
                 }
-                using (Pen border = new Pen(Color.FromArgb(110, dotColor), 1f))
+                using (Pen border = new Pen(Color.FromArgb(130, dotColor), pw))
                 {
                     g.DrawPath(border, path);
                 }
             }
 
-            DrawUtil.DrawGlowDot(g, 16f, Height / 2f, 3.6f, dotColor);
+            DrawUtil.DrawGlowDot(g, 16f * s, Height * 0.5f, 3.6f * s, dotColor);
 
-            Rectangle textRect = new Rectangle(27, 0, Width - 35, Height);
+            int textX = MainForm.S(26);
+            int padR = MainForm.S(8);
+            Rectangle textRect = new Rectangle(textX, 0, Math.Max(10, Width - textX - padR), Height);
             TextRenderer.DrawText(
                 g, labelText, Font, textRect, dotColor,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
@@ -1725,9 +2398,13 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            float radius = 7f;
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            float radius = 7f * s;
 
             using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, radius))
             {
@@ -1767,7 +2444,7 @@ namespace CommentBotUI
                         c1 = MainForm.AccentPink;
                         c2 = MainForm.AccentMagenta;
                     }
-                    borderColor = Color.FromArgb(90, 255, 220, 245);
+                    borderColor = Color.FromArgb(115, 255, 225, 248);
                     textColor = MainForm.TextOnNeon;
                 }
                 else if (style == NeonButtonStyle.DangerNeon)
@@ -1843,19 +2520,29 @@ namespace CommentBotUI
                 // 顶部微高光
                 if (Enabled)
                 {
-                    int hiAlpha = style == NeonButtonStyle.PrimaryNeon ? 75 : 22;
-                    using (Pen hi = new Pen(Color.FromArgb(hiAlpha, 255, 255, 255), 1f))
+                    int hiAlpha = style == NeonButtonStyle.PrimaryNeon ? 85 : 24;
+                    using (Pen hi = new Pen(Color.FromArgb(hiAlpha, 255, 255, 255), pw))
                     {
-                        g.DrawLine(hi, 8, 1.5f, Width - 8, 1.5f);
+                        g.DrawLine(hi, 8f * s, 1.5f * s, Width - 8f * s, 1.5f * s);
+                    }
+
+                    // 主霓虹按钮四角微星芒点缀
+                    if (style == NeonButtonStyle.PrimaryNeon)
+                    {
+                        DrawUtil.DrawSparkle(g, 13f * s, 10f * s, 3.2f * s, Color.FromArgb(145, 255, 255, 255), Color.FromArgb(100, MainForm.AccentCyan));
+                        DrawUtil.DrawSparkle(g, Width - 14f * s, Height - 10f * s, 3.0f * s, Color.FromArgb(135, 255, 255, 255), Color.FromArgb(95, MainForm.AccentCyan));
                     }
                 }
 
-                using (Pen pen = new Pen(focused && Enabled ? MainForm.AccentCyan : borderColor, 1f))
+                float borderW = (focused && Enabled) ? MainForm.PenW(1.4f) : pw;
+                using (Pen pen = new Pen(focused && Enabled ? MainForm.AccentCyan : borderColor, borderW))
                 {
                     g.DrawPath(pen, path);
                 }
 
-                Rectangle textRect = new Rectangle(2, pressed ? 1 : 0, Width - 4, Height);
+                int padX = MainForm.S(4);
+                int pressY = pressed ? MainForm.S(1) : 0;
+                Rectangle textRect = new Rectangle(padX, pressY, Math.Max(4, Width - padX * 2), Height);
                 TextRenderer.DrawText(
                     g, Text, Font, textRect, textColor,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
@@ -1864,7 +2551,7 @@ namespace CommentBotUI
     }
 
     // ============================================================
-    // 自绘控件 5：深色圆角下拉框（彻底消除白色默认箭头与白边）
+    // 自绘控件 5：深色圆角下拉框（彻底消除白色默认箭头与白边 + DPI 同步高度）
     // ============================================================
     internal class DarkComboBox : ComboBox
     {
@@ -1883,6 +2570,20 @@ namespace CommentBotUI
             BackColor = MainForm.BgInput;
             ForeColor = MainForm.TextPrimary;
             Cursor = Cursors.Hand;
+        }
+
+        public void SyncHeight(int targetH)
+        {
+            if (targetH <= 0) return;
+            int overhead = Math.Max(4, Height - ItemHeight);
+            int desiredItem = Math.Max(MainForm.S(20), targetH - overhead);
+            ItemHeight = desiredItem;
+            int diff = targetH - Height;
+            if (diff != 0 && ItemHeight + diff >= MainForm.S(18))
+            {
+                ItemHeight += diff;
+            }
+            Invalidate();
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1910,14 +2611,18 @@ namespace CommentBotUI
 
             if (selected)
             {
+                int barW = Math.Max(3, MainForm.S(3));
+                int barPad = MainForm.S(2);
                 using (SolidBrush bar = new SolidBrush(MainForm.AccentCyan))
                 {
-                    e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + 2, 3, e.Bounds.Height - 4);
+                    e.Graphics.FillRectangle(bar, e.Bounds.X, e.Bounds.Y + barPad, barW, Math.Max(2, e.Bounds.Height - barPad * 2));
                 }
             }
 
             string text = GetItemText(Items[e.Index]);
-            Rectangle tr = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
+            int padL = MainForm.S(8);
+            int padR = MainForm.S(4);
+            Rectangle tr = new Rectangle(e.Bounds.X + padL, e.Bounds.Y, Math.Max(4, e.Bounds.Width - padL - padR), e.Bounds.Height);
             TextRenderer.DrawText(
                 e.Graphics, text, Font, tr, fg,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1934,9 +2639,12 @@ namespace CommentBotUI
 
         private void PaintCustomCombo()
         {
+            if (Width <= 4 || Height <= 4) return;
             using (Graphics g = Graphics.FromHwnd(Handle))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                float s = MainForm.DpiScale;
+                float pw = MainForm.PenW(1f);
 
                 // 用与父卡片完全对齐的垂直渐变盖住默认外框角落，实现无接缝圆角
                 if (Parent != null && Parent.Height > 0)
@@ -1956,10 +2664,10 @@ namespace CommentBotUI
                     }
                 }
 
-                RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+                RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
                 bool active = Focused || DroppedDown;
 
-                using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f))
+                using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f * s))
                 {
                     using (SolidBrush fill = new SolidBrush(hovered && !active ? MainForm.BgInputHover : MainForm.BgInput))
                     {
@@ -1967,7 +2675,7 @@ namespace CommentBotUI
                     }
 
                     Color borderC = active ? MainForm.AccentCyan : (hovered ? MainForm.BorderHover : MainForm.BorderInput);
-                    using (Pen pen = new Pen(borderC, 1f))
+                    using (Pen pen = new Pen(borderC, active ? MainForm.PenW(1.2f) : pw))
                     {
                         g.DrawPath(pen, path);
                     }
@@ -1975,30 +2683,33 @@ namespace CommentBotUI
 
                 // 选中项文字
                 string text = SelectedIndex >= 0 ? GetItemText(Items[SelectedIndex]) : "";
-                Rectangle textRect = new Rectangle(9, 1, Width - 34, Height - 2);
+                int padL = MainForm.S(9);
+                int arrowArea = MainForm.S(26);
+                Rectangle textRect = new Rectangle(padL, MainForm.S(1), Math.Max(10, Width - padL - arrowArea - MainForm.S(3)), Math.Max(4, Height - MainForm.S(2)));
                 TextRenderer.DrawText(
                     g, text, Font, textRect, MainForm.TextPrimary,
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
                 // 右侧分割竖线
-                int divX = Width - 25;
-                using (Pen divPen = new Pen(Color.FromArgb(0x28, 0x1F, 0x47), 1f))
+                int divX = Width - MainForm.S(25);
+                int divPad = MainForm.S(6);
+                using (Pen divPen = new Pen(Color.FromArgb(0x28, 0x1F, 0x47), pw))
                 {
-                    g.DrawLine(divPen, divX, 6, divX, Height - 7);
+                    g.DrawLine(divPen, divX, divPad, divX, Height - divPad - MainForm.S(1));
                 }
 
                 // 自绘 V 形箭头
-                float cx = Width - 12.5f;
-                float cy = Height / 2f;
+                float cx = Width - 12.5f * s;
+                float cy = Height * 0.5f;
                 Color arrowC = (active || hovered) ? MainForm.AccentCyan : MainForm.TextSecondary;
-                using (Pen arrowPen = new Pen(arrowC, 1.6f))
+                using (Pen arrowPen = new Pen(arrowC, Math.Max(1.5f, 1.6f * s)))
                 {
                     arrowPen.StartCap = LineCap.Round;
                     arrowPen.EndCap = LineCap.Round;
                     arrowPen.LineJoin = LineJoin.Round;
                     PointF[] chevron = DroppedDown
-                        ? new PointF[] { new PointF(cx - 3.6f, cy + 1.8f), new PointF(cx, cy - 2.0f), new PointF(cx + 3.6f, cy + 1.8f) }
-                        : new PointF[] { new PointF(cx - 3.6f, cy - 1.8f), new PointF(cx, cy + 2.0f), new PointF(cx + 3.6f, cy - 1.8f) };
+                        ? new PointF[] { new PointF(cx - 3.6f * s, cy + 1.8f * s), new PointF(cx, cy - 2.0f * s), new PointF(cx + 3.6f * s, cy + 1.8f * s) }
+                        : new PointF[] { new PointF(cx - 3.6f * s, cy - 1.8f * s), new PointF(cx, cy + 2.0f * s), new PointF(cx + 3.6f * s, cy - 1.8f * s) };
                     g.DrawLines(arrowPen, chevron);
                 }
             }
@@ -2006,7 +2717,7 @@ namespace CommentBotUI
     }
 
     // ============================================================
-    // 自绘控件 6：深色圆角文本框（冰青聚焦高亮 + 占位提示）
+    // 自绘控件 6：深色圆角文本框（冰青聚焦高亮 + 占位提示 + 防子控件二次缩放）
     // ============================================================
     internal class DarkTextBox : Control
     {
@@ -2019,6 +2730,8 @@ namespace CommentBotUI
         private bool hovered;
         private bool focused;
         private string placeholder;
+
+        protected override bool ScaleChildren { get { return false; } }
 
         public override string Text
         {
@@ -2055,7 +2768,7 @@ namespace CommentBotUI
             tb.Leave += delegate { focused = false; Invalidate(); };
             tb.MouseEnter += delegate { hovered = true; Invalidate(); };
             tb.MouseLeave += delegate { hovered = false; Invalidate(); };
-            tb.HandleCreated += delegate { ApplyPlaceholder(); };
+            tb.HandleCreated += delegate { ApplyPlaceholder(); LayoutInner(); };
             Controls.Add(tb);
         }
 
@@ -2065,6 +2778,12 @@ namespace CommentBotUI
             {
                 try { SendMessage(tb.Handle, EM_SETCUEBANNER, (IntPtr)1, placeholder); } catch { }
             }
+        }
+
+        protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
+        {
+            base.ScaleControl(factor, specified);
+            LayoutInner();
         }
 
         protected override void OnFontChanged(EventArgs e)
@@ -2082,10 +2801,11 @@ namespace CommentBotUI
 
         private void LayoutInner()
         {
+            int padX = MainForm.S(10);
             int th = tb.PreferredHeight;
-            int y = Math.Max(4, (Height - th) / 2);
-            tb.Location = new Point(10, y);
-            tb.Size = new Size(Math.Max(20, Width - 20), th);
+            int y = Math.Max(MainForm.S(2), (Height - th) / 2);
+            tb.Location = new Point(padX, y);
+            tb.Size = new Size(Math.Max(MainForm.S(20), Width - padX * 2), th);
         }
 
         protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
@@ -2096,9 +2816,13 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f))
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f * s))
             {
                 using (SolidBrush fill = new SolidBrush(MainForm.BgInput))
                 {
@@ -2106,7 +2830,7 @@ namespace CommentBotUI
                 }
 
                 Color borderC = focused ? MainForm.AccentCyan : (hovered ? MainForm.BorderHover : MainForm.BorderInput);
-                using (Pen pen = new Pen(borderC, 1f))
+                using (Pen pen = new Pen(borderC, focused ? MainForm.PenW(1.2f) : pw))
                 {
                     g.DrawPath(pen, path);
                 }
@@ -2115,7 +2839,7 @@ namespace CommentBotUI
     }
 
     // ============================================================
-    // 自绘控件 7：深色圆角数字步进框（彻底替换丑陋的白色 NumericUpDown）
+    // 自绘控件 7：深色圆角数字步进框（全 DPI 自适应 + 防子控件二次缩放）
     // ============================================================
     internal class DarkNumericBox : Control
     {
@@ -2130,6 +2854,8 @@ namespace CommentBotUI
         private int hoverPart; // 0 = none, 1 = up, 2 = down
         private int pressedPart;
         private bool repeatInitial;
+
+        protected override bool ScaleChildren { get { return false; } }
 
         public decimal Minimum
         {
@@ -2185,6 +2911,7 @@ namespace CommentBotUI
             tb.MouseLeave += delegate { hovered = false; Invalidate(); };
             tb.KeyPress += OnTextKeyPress;
             tb.KeyDown += OnTextKeyDown;
+            tb.HandleCreated += delegate { LayoutInner(); };
             Controls.Add(tb);
 
             repeatTimer = new System.Windows.Forms.Timer();
@@ -2241,6 +2968,12 @@ namespace CommentBotUI
             else if (e.Delta < 0) Step(-1);
         }
 
+        protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
+        {
+            base.ScaleControl(factor, specified);
+            LayoutInner();
+        }
+
         protected override void OnFontChanged(EventArgs e)
         {
             base.OnFontChanged(e);
@@ -2254,16 +2987,31 @@ namespace CommentBotUI
             LayoutInner();
         }
 
+        private int StepperWidth() { return MainForm.S(24); }
+
         private void LayoutInner()
         {
+            int padX = MainForm.S(10);
+            int rightReserve = StepperWidth() + MainForm.S(14);
             int th = tb.PreferredHeight;
-            int y = Math.Max(4, (Height - th) / 2);
-            tb.Location = new Point(10, y);
-            tb.Size = new Size(Math.Max(20, Width - 38), th);
+            int y = Math.Max(MainForm.S(2), (Height - th) / 2);
+            tb.Location = new Point(padX, y);
+            tb.Size = new Size(Math.Max(MainForm.S(20), Width - rightReserve), th);
         }
 
-        private Rectangle UpRect() { return new Rectangle(Width - 25, 1, 24, Height / 2 - 1); }
-        private Rectangle DownRect() { return new Rectangle(Width - 25, Height / 2, 24, Height - Height / 2 - 1); }
+        private Rectangle UpRect()
+        {
+            int bw = StepperWidth();
+            int b = Math.Max(1, MainForm.S(1));
+            return new Rectangle(Width - bw - b, b, bw, Math.Max(1, Height / 2 - b));
+        }
+
+        private Rectangle DownRect()
+        {
+            int bw = StepperWidth();
+            int b = Math.Max(1, MainForm.S(1));
+            return new Rectangle(Width - bw - b, Height / 2, bw, Math.Max(1, Height - Height / 2 - b));
+        }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
@@ -2346,9 +3094,13 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f))
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 6f * s))
             {
                 using (SolidBrush fill = new SolidBrush(MainForm.BgInput))
                 {
@@ -2370,33 +3122,36 @@ namespace CommentBotUI
                 using (SolidBrush brUp = new SolidBrush(upBg)) g.FillRectangle(brUp, upR);
                 using (SolidBrush brDn = new SolidBrush(dnBg)) g.FillRectangle(brDn, dnR);
 
-                using (Pen sep = new Pen(Color.FromArgb(0x2A, 0x20, 0x4C), 1f))
+                int sepX = upR.Left;
+                using (Pen sep = new Pen(Color.FromArgb(0x2A, 0x20, 0x4C), pw))
                 {
-                    g.DrawLine(sep, Width - 25, 1, Width - 25, Height - 2);
-                    g.DrawLine(sep, Width - 25, Height / 2, Width - 1, Height / 2);
+                    g.DrawLine(sep, sepX, 1, sepX, Height - 2);
+                    g.DrawLine(sep, sepX, Height / 2, Width - 1, Height / 2);
                 }
 
                 // 上下小箭头
-                DrawArrow(g, upR, true, (hoverPart == 1 || pressedPart == 1) ? MainForm.AccentCyan : MainForm.TextSecondary);
-                DrawArrow(g, dnR, false, (hoverPart == 2 || pressedPart == 2) ? MainForm.AccentCyan : MainForm.TextSecondary);
+                DrawArrow(g, upR, true, (hoverPart == 1 || pressedPart == 1) ? MainForm.AccentCyan : MainForm.TextSecondary, s);
+                DrawArrow(g, dnR, false, (hoverPart == 2 || pressedPart == 2) ? MainForm.AccentCyan : MainForm.TextSecondary, s);
 
                 g.Clip = prevClip;
 
                 Color borderC = focused ? MainForm.AccentCyan : (hovered ? MainForm.BorderHover : MainForm.BorderInput);
-                using (Pen pen = new Pen(borderC, 1f))
+                using (Pen pen = new Pen(borderC, focused ? MainForm.PenW(1.2f) : pw))
                 {
                     g.DrawPath(pen, path);
                 }
             }
         }
 
-        private static void DrawArrow(Graphics g, Rectangle r, bool up, Color color)
+        private static void DrawArrow(Graphics g, Rectangle r, bool up, Color color, float s)
         {
-            float cx = r.X + r.Width / 2f;
-            float cy = r.Y + r.Height / 2f + (up ? 0.5f : -0.5f);
+            float cx = r.X + r.Width * 0.5f;
+            float cy = r.Y + r.Height * 0.5f + (up ? 0.5f * s : -0.5f * s);
+            float dx = 3.2f * s;
+            float dy = 1.9f * s;
             PointF[] pts = up
-                ? new PointF[] { new PointF(cx - 3.2f, cy + 1.8f), new PointF(cx, cy - 1.8f), new PointF(cx + 3.2f, cy + 1.8f) }
-                : new PointF[] { new PointF(cx - 3.2f, cy - 1.8f), new PointF(cx, cy + 1.8f), new PointF(cx + 3.2f, cy - 1.8f) };
+                ? new PointF[] { new PointF(cx - dx, cy + dy), new PointF(cx, cy - dy), new PointF(cx + dx, cy + dy) }
+                : new PointF[] { new PointF(cx - dx, cy - dy), new PointF(cx, cy + dy), new PointF(cx + dx, cy - dy) };
             using (SolidBrush br = new SolidBrush(color))
             {
                 g.FillPolygon(br, pts);
@@ -2430,15 +3185,19 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 7f))
+            if (Width <= 4 || Height <= 4) return;
+
+            RectangleF rect = new RectangleF(pw * 0.5f, pw * 0.5f, Width - pw - 0.5f, Height - pw - 0.5f);
+            using (GraphicsPath path = DrawUtil.CreateRoundRect(rect, 7f * s))
             {
                 using (SolidBrush bg = new SolidBrush(MainForm.BgLog))
                 {
                     g.FillPath(bg, path);
                 }
-                using (Pen pen = new Pen(MainForm.DividerLine, 1f))
+                using (Pen pen = new Pen(MainForm.DividerLine, pw))
                 {
                     g.DrawPath(pen, path);
                 }
@@ -2465,26 +3224,43 @@ namespace CommentBotUI
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            float s = MainForm.DpiScale;
+            float pw = MainForm.PenW(1f);
+
+            Font kf = KeycapFont ?? Font;
+            TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+
+            Size rightSz = TextRenderer.MeasureText(g, "可立即停止", Font, Size.Empty, mf);
+            Size keySz = TextRenderer.MeasureText(g, "F12", kf, Size.Empty, mf);
+
+            int gap = MainForm.S(6);
+            int keyW = Math.Max(MainForm.S(36), keySz.Width + MainForm.S(14));
+            int keyH = Math.Min(Height - MainForm.S(4), Math.Max(MainForm.S(20), keySz.Height + MainForm.S(4)));
+
+            int rightW = rightSz.Width + MainForm.S(2);
+            int rightX = Width - rightW;
+            int keyX = rightX - gap - keyW;
+            int leftW = Math.Max(MainForm.S(20), keyX - gap);
 
             TextRenderer.DrawText(
-                g, "运行中按", Font, new Rectangle(0, 0, 122, Height), MainForm.TextSecondary,
+                g, "运行中按", Font, new Rectangle(0, 0, leftW, Height), MainForm.TextSecondary,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
 
-            RectangleF keyRect = new RectangleF(128f, 2f, 34f, Height - 4f);
-            using (GraphicsPath kp = DrawUtil.CreateRoundRect(keyRect, 4f))
+            RectangleF keyRect = new RectangleF(keyX, (Height - keyH) * 0.5f, keyW, keyH);
+            using (GraphicsPath kp = DrawUtil.CreateRoundRect(keyRect, 4.5f * s))
             using (SolidBrush kb = new SolidBrush(Color.FromArgb(0x21, 0x17, 0x3D)))
-            using (Pen kpen = new Pen(Color.FromArgb(0x6D, 0x4E, 0xB8), 1f))
+            using (Pen kpen = new Pen(Color.FromArgb(0x76, 0x56, 0xC8), pw))
             {
                 g.FillPath(kb, kp);
                 g.DrawPath(kpen, kp);
             }
             TextRenderer.DrawText(
-                g, "F12", KeycapFont ?? Font, Rectangle.Round(keyRect), MainForm.AccentCyan,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+                g, "F12", kf, Rectangle.Round(keyRect), MainForm.AccentCyan,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
             TextRenderer.DrawText(
-                g, "可立即停止", Font, new Rectangle(168, 0, Width - 168, Height), MainForm.TextSecondary,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
+                g, "可立即停止", Font, new Rectangle(rightX, 0, rightW, Height), MainForm.TextSecondary,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
     }
 }

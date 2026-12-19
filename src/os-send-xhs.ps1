@@ -73,17 +73,37 @@ function Get-Descendants($hwnd) {
 }
 
 function Find-Input($hwnd) {
-  # 小红书评论框：contenteditable div，UIA 里一般是 Edit/Document，名字带“说点什么”/“评论”
+  # 小红书评论框是 contenteditable <p class="content-input">，UIA 里是一个**无名 Group**，
+  # 里面有一个占位 Text「评论」。所以先找占位文字，再取它的父级（ControlViewWalker）矩形。
   try {
-    $els = Get-Descendants $hwnd
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+    $els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
     foreach ($e in $els) {
-      $n = $e.Current.Name; $ct = $e.Current.ControlType.ProgrammaticName
-      $r = $e.Current.BoundingRectangle
-      if ($r.Width -lt 80 -or $r.Height -lt 14) { continue }
-      $isEdit = ($ct -match 'Edit|Document|ComboBox')
-      if ($isEdit -and ($n -match '说点什么|留下你的评论|评论')) {
-        return @{ x = [int]($r.X + $r.Width/2); y = [int]($r.Y + $r.Height/2); w = [int]$r.Width }
-      }
+      try {
+        $ct = $e.Current.ControlType.ProgrammaticName
+        if ($ct -ne 'ControlType.Text') { continue }
+        $n = ($e.Current.Name + '').Trim()
+        if ($n -ne '评论' -and $n -notmatch '说点什么|留下你的评论') { continue }
+        $par = $walker.GetParent($e)
+        if ($par -ne $null) {
+          $r = $par.Current.BoundingRectangle
+          if ($r.Width -gt 60 -and $r.Height -gt 20) {
+            return @{ x = [int]($r.X + $r.Width/2); y = [int]($r.Y + $r.Height/2); w = [int]$r.Width }
+          }
+        }
+      } catch { }
+    }
+    # 兜底：名字型
+    foreach ($e in $els) {
+      try {
+        $ct = $e.Current.ControlType.ProgrammaticName
+        $n = $e.Current.Name
+        $r = $e.Current.BoundingRectangle
+        if ($ct -match 'Edit|Document|ComboBox' -and $n -match '说点什么|留下你的评论' -and $r.Width -gt 80) {
+          return @{ x = [int]($r.X + $r.Width/2); y = [int]($r.Y + $r.Height/2); w = [int]$r.Width }
+        }
+      } catch { }
     }
     return $null
   } catch { return $null }
