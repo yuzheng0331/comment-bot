@@ -615,6 +615,7 @@ namespace CommentBotUI
             btnDoubao.Click += OnDoubaoWrite;
             btnBrowse.Click += OnBrowseFile;
             cbPlatform.SelectedIndexChanged += OnPlatformChanged;
+            cbMode.SelectedIndexChanged += OnModeChanged;
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1500;
@@ -1227,6 +1228,26 @@ namespace CommentBotUI
         }
 
 
+
+        private void OnModeChanged(object sender, EventArgs e)
+        {
+            WarnBackendRisk();
+        }
+
+        private void WarnBackendRisk()
+        {
+            if (cbPlatform == null || cbMode == null) return;
+            if (cbPlatform.SelectedIndex == 0 && cbMode.SelectedIndex == 0)
+            {
+                Log("[提醒] 抖音后台 CDP 可能遇到：短信验证弹窗 / 评论被静默丢弃（insertText）/ 后台标签页被节流。");
+                Log("[提醒] 后台 CDP 的档位只测到 133 条；建议单号单日 ≤ 130 条，优先用前台 OS 级键鼠。");
+            }
+            else if (cbPlatform.SelectedIndex == 1)
+            {
+                Log("[提醒] 小红书只支持前台 OS 级键鼠：后台 CDP 会被平台检测（已禁用）。");
+            }
+        }
+
         private void OnPlatformChanged(object sender, EventArgs e)
         {
             bool xhs = cbPlatform != null && cbPlatform.SelectedIndex == 1;
@@ -1236,6 +1257,7 @@ namespace CommentBotUI
                 if (xhs) cbMode.SelectedIndex = 1;   // 小红书只走前台
             }
             if (xhs) Log("小红书：只支持前台 OS 级键鼠（后台 CDP 会被平台检测，已禁用）");
+            WarnBackendRisk();
         }
 
         private void OnStart(object sender, EventArgs e)
