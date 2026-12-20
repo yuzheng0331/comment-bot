@@ -76,36 +76,59 @@ public static class DySend2 {
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class DpiAw {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+[void][DpiAw]::SetProcessDPIAware()
 
 function Get-InputCenter($hwnd) {
-  # 用 UIA 找评论输入框（ComboBox）；只接受落在窗口里的点（长文把输入框挤到窗口外时不要乱点）
+  # 找抖音评论输入框：① 老版 ComboBox ② 新版 comment-input-inner-container ③ 占位文字取父级
+  # 只返回落在窗口内的点（输入框被挤出可视区时不乱点）
   try {
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ComboBox)
-    $els = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
     $wr = New-Object DySend2+RECT
     [void][DySend2]::GetWindowRect($hwnd, [ref]$wr)
-    foreach ($e in $els) {
-      $r = $e.Current.BoundingRectangle
-      if ($r.Width -le 50 -or $r.Height -le 10) { continue }
-      $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
-      $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
-      if (-not $inside) {
-        # 输入框被挤到可视区外：先试 UIA 的 ScrollIntoView
-        try {
-          $sp = $null
-          if ($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$sp)) {
-            $sp.ScrollIntoView()
-            Start-Sleep -Milliseconds 300
-            $r = $e.Current.BoundingRectangle
-            $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
-            $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
-          }
-        } catch { }
-      }
-      if ($inside) {
-        return @{ x = [int]$cx; y = [int]$cy; w = [int]$r.Width }
-      }
+    $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+    $cands = New-Object System.Collections.ArrayList
+    foreach ($e in $all) {
+      try {
+        $ct = $e.Current.ControlType
+        if ($ct -ne $null -and $ct.ProgrammaticName -eq 'ControlType.ComboBox') { [void]$cands.Add($e); continue }
+        $cls = "" + $e.Current.ClassName
+        if ($cls -like '*comment-input*') { [void]$cands.Add($e); continue }
+        $nm = "" + $e.Current.Name
+        if ($nm -match '^(留下你的精彩评论|说点什么|留下你的评论)') {
+          $par = $walker.GetParent($e)
+          if ($par -ne $null) { [void]$cands.Add($par) }
+          continue
+        }
+      } catch { }
+    }
+    foreach ($e in $cands) {
+      try {
+        $r = $e.Current.BoundingRectangle
+        if ($r.Width -le 50 -or $r.Height -le 10) { continue }
+        $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
+        $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
+        if (-not $inside) {
+          try {
+            $sp = $null
+            if ($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$sp)) {
+              $sp.ScrollIntoView()
+              Start-Sleep -Milliseconds 300
+              $r = $e.Current.BoundingRectangle
+              $cx = $r.X + $r.Width/2; $cy = $r.Y + $r.Height/2
+              $inside = ($cx -gt $wr.Left + 2 -and $cx -lt $wr.Right - 2 -and $cy -gt $wr.Top + 2 -and $cy -lt $wr.Bottom - 2)
+            }
+          } catch { }
+        }
+        if ($inside) { return @{ x = [int]$cx; y = [int]$cy; w = [int]$r.Width } }
+      } catch { }
     }
   } catch { }
   return $null

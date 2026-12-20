@@ -126,6 +126,8 @@ D:\comment-bot
 5. **账号级隔离**：新发的评论只有自己可见、计数不涨 —— 这时日志一切正常，只能看外部计数。
 6. **配额**：后台 CDP 更早有过 198/窗口（12-01、12-06），但被验证/隔离打断，**别当稳定数**。
 
+- **2026-12-20 抖音改版**：视频页评论输入框不再是 ControlType.ComboBox，现在是 Group.comment-input-inner-container（里面有 Text「留下你的精彩评论吧」）。os-send-dy.ps1 的 Get-InputCenter 已改成三种找法：ComboBox → class 含 comment-input → 占位文字取父级；并且脚本开头调 SetProcessDPIAware()，否则 GetWindowRect 是逻辑坐标、UIA 是物理坐标，两者不能直接比。
+
 ## 4. 小白操作
 
 ### 4.1 图形界面（exe，双击即可）

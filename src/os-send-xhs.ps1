@@ -15,6 +15,14 @@ param(
 
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class DpiAw {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+[void][DpiAw]::SetProcessDPIAware()
 Add-Type -AssemblyName System.Windows.Forms
 
 Add-Type @"
