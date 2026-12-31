@@ -166,7 +166,9 @@ if ($Start -gt 0) { $texts = $texts[$Start..($texts.Count - 1)] }
 if ($Limit -gt 0) { $texts = $texts | Select-Object -First $Limit }
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$logPath = "out\os-run.log"
+$outDir = Join-Path $PSScriptRoot "out"
+New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+$logPath = Join-Path $outDir "os-run.log"
 $runId = Get-Date -Format "yyyyMMdd-HHmmss"
 $sent = 0
 
