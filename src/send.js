@@ -182,7 +182,7 @@ async function warmup(ctx, idleSec) {
 function loadTexts(p) {
   return fs.readFileSync(p, "utf8")
     .split(/\r?\n/).filter(Boolean)
-    .map((l) => JSON.parse(l).text);
+    .map((l) => JSON.parse(l).text.replace(/\r?\n/g, " ").trim()).filter(Boolean);
 }
 
 /** 等评论区任一挂载候选出现（懒挂载，固定等待不够）。返回是否就绪。 */
