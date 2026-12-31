@@ -168,6 +168,11 @@ namespace CommentBotUI
             return 1f;
         }
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern IntPtr GetConsoleWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
         public static float DpiScale = 1f;
 
         internal static int S(int v) { return (int)Math.Round(v * DpiScale); }
@@ -325,7 +330,17 @@ namespace CommentBotUI
             catch { }
 
             HandleCreated += delegate { ApplyDarkTitleBar(Handle); };
-            Shown += delegate { CheckNodeAsync(); };
+            Shown += delegate
+            {
+                // PowerShell 宿主启动时带着一个黑 console；藏掉它，任务栏就只剩我们自己的窗口
+                try
+                {
+                    IntPtr con = GetConsoleWindow();
+                    if (con != IntPtr.Zero) ShowWindow(con, 0);
+                }
+                catch { }
+                CheckNodeAsync();
+            };
             Paint += OnFormPaint;
             KeyDown += OnFormKeyDown;
         }
@@ -1816,9 +1831,13 @@ namespace CommentBotUI
         }
 
         [STAThread]
+        [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
+
         static void Main()
         {
             try { SetProcessDPIAware(); } catch { }
+            try { SetCurrentProcessExplicitAppUserModelID("CommentBot.UI"); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
