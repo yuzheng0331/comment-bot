@@ -83,6 +83,11 @@ public static class CommentBotShortcut {
     $target = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $a = "-NoProfile -STA -ExecutionPolicy Bypass -File `"$root\launcher.ps1`""
     [void][CommentBotShortcut]::Create($lnk, $target, $a, $root, (Join-Path $root 'src\ui\app.ico'), 'CommentBot.UI')
+      # 桌面快捷方式（也带角色图标）
+      try {
+        $desk = Join-Path ([Environment]::GetFolderPath('Desktop')) '评论助手.lnk'
+        if (-not (Test-Path $desk)) { [void][CommentBotShortcut]::Create($desk, $target, $a, $root, (Join-Path $root 'src\ui\app.ico'), 'CommentBot.UI') }
+      } catch { }
   }
 } catch { }
 
