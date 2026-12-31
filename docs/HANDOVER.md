@@ -290,3 +290,10 @@ comment-bot/
 - 正确做法：在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\评论助手.lnk` 建快捷方式，图标 `src\ui\app.ico`，并用 IPropertyStore 写 `System.AppUserModel.ID = CommentBot.UI`（PKEY `9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3` pid 5）。launcher.ps1 首次运行会自己建。
 - 第二次启动后任务栏显示「评论助手」+ 角色图标（实测）；第一次刚建完快捷方式那一次仍可能显示 PowerShell，再开一次即可。
 - 另外：`WM_SETICON` / 标题栏图标一直是对的；隐藏宿主 console（GetConsoleWindow + ShowWindow(0)）也做了。
+
+## 12. 分发版不再带 exe（2026-12-31）
+
+- 用户决定：**分发包里不放 启动器.exe**，防止有人点了被「智能应用控制」拦，也省得解释。
+- 入口只剩 launcher.cmd（→ launcher.ps1，PowerShell 宿主、内存编译同一份 src\ui\MainForm2.cs）。
+- 源码里仍保留 uild-ui.ps1 可以编 exe，仓库里已 git rm 启动器.exe。
+- launcher.ps1 首次运行会自动在开始菜单 + 桌面各建一个「评论助手」快捷方式（图标 app.ico，AUMID CommentBot.UI）；任务栏图标/名字靠它。
