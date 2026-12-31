@@ -84,7 +84,20 @@ namespace CommentBotUI
         // ============================================================
         // 业务字段
         // ============================================================
-        private readonly string ROOT = System.IO.Path.GetDirectoryName(Application.ExecutablePath);
+        private readonly string ROOT = ResolveRoot();
+
+        static string ResolveRoot()
+        {
+            // PowerShell 宿主时 Application.ExecutablePath 是 powershell.exe，不能用；
+            // 启动器会用 COMMENT_BOT_ROOT 告诉我们真正的目录。
+            string env = Environment.GetEnvironmentVariable("COMMENT_BOT_ROOT");
+            if (!string.IsNullOrEmpty(env) && Directory.Exists(env)) return env;
+            string exeDir = Path.GetDirectoryName(Application.ExecutablePath);
+            if (File.Exists(Path.Combine(exeDir, @"src\ui\MainForm2.cs"))) return exeDir;
+            string cwd = Environment.CurrentDirectory;
+            if (File.Exists(Path.Combine(cwd, @"src\ui\MainForm2.cs"))) return cwd;
+            return exeDir;
+        }
 
         private readonly Font fontTitle;
         private readonly Font fontSubtitle;
@@ -304,7 +317,12 @@ namespace CommentBotUI
             DoubleBuffered = true;
             KeyPreview = true;
 
-            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+            try
+            {
+                string ico = Path.Combine(ROOT, @"src\ui\app.ico");
+                Icon = File.Exists(ico) ? new Icon(ico) : Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }
+            catch { }
 
             HandleCreated += delegate { ApplyDarkTitleBar(Handle); };
             Shown += delegate { CheckNodeAsync(); };
