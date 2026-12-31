@@ -282,3 +282,11 @@ comment-bot/
   - 坑：`.cmd` 里的中文路径会被工具链按 GBK 写坏（`启动器.ps1` → `鍚姩鍣?ps1`）；所以 cmd/ps1 都用 ASCII 文件名。
   - 不要给 powershell 加 `-WindowStyle Hidden`：STARTUPINFO 的 SW_HIDE 会把 WinForms 主窗口第一次 Show 也隐藏。
 - 备注：`启动器.ps1` 现在也是这个 PowerShell 启动器（旧版 WinForms 脚本已被替换）。
+
+### 任务栏图标（2026-12-31）
+
+- 走 launcher.cmd 时进程是 powershell.exe，按默认 AUMID 会分到「Windows PowerShell 5.1」组、显示 PowerShell 图标。
+- 只设 `SetCurrentProcessExplicitAppUserModelID("CommentBot.UI")` 而系统里没有同 AUMID 的注册 → 任务栏显示的是 Windows 的「未知应用」占位图标（像个小相框）。这就是明明窗口 Icon 是角色、任务栏却不是的原因（用 WM_GETICON 取窗口图标确认过是角色）。
+- 正确做法：在 `%APPDATA%\Microsoft\Windows\Start Menu\Programs\评论助手.lnk` 建快捷方式，图标 `src\ui\app.ico`，并用 IPropertyStore 写 `System.AppUserModel.ID = CommentBot.UI`（PKEY `9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3` pid 5）。launcher.ps1 首次运行会自己建。
+- 第二次启动后任务栏显示「评论助手」+ 角色图标（实测）；第一次刚建完快捷方式那一次仍可能显示 PowerShell，再开一次即可。
+- 另外：`WM_SETICON` / 标题栏图标一直是对的；隐藏宿主 console（GetConsoleWindow + ShowWindow(0)）也做了。
