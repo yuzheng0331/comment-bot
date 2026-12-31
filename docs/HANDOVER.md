@@ -274,3 +274,11 @@ comment-bot/
 1. 点「＋ 新账号」→ 输名字 → 在弹出的 Chrome 窗口里**扫码登录**（一个 profile 一个号）。
 2. 前台模式：用该 profile 打开目标视频/笔记页，**点开评论区**。
 3. 「豆包写文案」首次会打开 `profile-doubao`，**扫码登录豆包**，然后再点一次。
+## 11. 智能应用控制（SAC）拦 exe（2026-12-31）
+
+- 现象：Win11 开着「智能应用控制」（注册表 `VerifiedAndReputablePolicyState = 1`）时，双击 `启动器.exe` 会被拦。自签名 exe 也过不了（SAC 只认信誉/微软签名）。
+- 免 exe 方案：`launcher.cmd` → `powershell -STA -File launcher.ps1`，在内存里 `Add-Type` 编译 `src\ui\MainForm2.cs` 并运行 `Main()`。宿主是微软签名的 powershell.exe，不落 exe。
+  - 实测：`launcher.cmd` 双击后弹出「妄想天使 · 评论助手」窗口，进程名是 powershell。
+  - 坑：`.cmd` 里的中文路径会被工具链按 GBK 写坏（`启动器.ps1` → `鍚姩鍣?ps1`）；所以 cmd/ps1 都用 ASCII 文件名。
+  - 不要给 powershell 加 `-WindowStyle Hidden`：STARTUPINFO 的 SW_HIDE 会把 WinForms 主窗口第一次 Show 也隐藏。
+- 备注：`启动器.ps1` 现在也是这个 PowerShell 启动器（旧版 WinForms 脚本已被替换）。

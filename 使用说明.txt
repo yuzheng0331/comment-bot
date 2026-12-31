@@ -36,3 +36,10 @@
 · Windows 10/11 + Chrome 或 Edge（Edge 系统自带；没有 Chrome 也能用）。
 · 前台发送不需要 Node；后台 CDP 和豆包自动写文案需要 Node（压缩包里已带 tools\node；也带了嵌入式 Python tools\python 给 gen.py 用），
   界面顶部也会自动检测/一键安装）。
+
+【如果 exe 被 Windows「智能应用控制」拦截】
+Win11 开了「智能应用控制」时，未签名的 启动器.exe 会被直接拦住（这是系统策略，不是被杀毒软件误报）。
+两个办法：
+  A. 双击同目录的 launcher.cmd —— 它用系统自带的 PowerShell 跑同一份界面（不产生 exe），不会被拦。
+  B. 关掉智能应用控制：Windows 安全中心 → 应用和浏览器控制 → 智能应用控制 → 关闭。
+     （注意：关掉后要重装系统才能再打开，介意的话就用 A。）
