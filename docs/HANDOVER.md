@@ -297,3 +297,13 @@ comment-bot/
 - 入口只剩 launcher.cmd（→ launcher.ps1，PowerShell 宿主、内存编译同一份 src\ui\MainForm2.cs）。
 - 源码里仍保留 uild-ui.ps1 可以编 exe，仓库里已 git rm 启动器.exe。
 - launcher.ps1 首次运行会自动在开始菜单 + 桌面各建一个「评论助手」快捷方式（图标 app.ico，AUMID CommentBot.UI）；任务栏图标/名字靠它。
+
+## 13. 旁观者计数（2027-01-01）
+
+- 新增 `src/observer.js`：用一次性匿名 profile 启 headless Chrome（**不登录**），打开链接，每 `--interval 20` 秒读一次评论数。
+  - 抖音选择器 `[data-e2e='feed-comment-icon']`；小红书 `.total`（"共 N 条评论"）。
+  - 连续 `--stall 5` 次不涨打印【警告】；`--probe` 可查某句评论是否可见。
+- 界面（`MainForm2.cs`）：点「开始」时若「目标链接」非空 → 自动 `node src\observer.js --url <链接> --interval 20 --stall 5`；
+  输出写 `out\observer-ui.log`，`TailLog()` 把它和 `launcher.log` 合并显示；停止/发送结束自动 Kill。
+- 实测：匿名 headless 读抖音 `v.douyin.com/bgCdpu2Ncr8` → `起始评论数=213`（2027-01-01）。
+- 注意：观察者是"不登录"的视角——与发送号自己看到的计数不同；计数不涨就是"别人看不到"的真实信号。

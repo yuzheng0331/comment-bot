@@ -144,6 +144,9 @@ namespace CommentBotUI
         private ToolTip tip;
 
         private Process proc;
+        private Process observerProc;
+        private string observerLogPath;
+        private static readonly object observerLock = new object();
         private Process nodeInstallProc;
         private string logPath;
         private string lastLogSnapshot;
@@ -1085,6 +1088,7 @@ namespace CommentBotUI
             if (proc != null && proc.HasExited)
             {
                 proc = null;
+                StopObserver();
                 btnStart.Enabled = true;
                 btnStop.Enabled = false;
                 statusPill.SetState("就绪 · 任务已结束", AccentCyan);
@@ -1099,7 +1103,15 @@ namespace CommentBotUI
                 {
                     string[] lines = File.ReadAllLines(logPath, Encoding.UTF8);
                     int from = Math.Max(0, lines.Length - 40);
-                    string snapshot = string.Join(Environment.NewLine, lines, from, lines.Length - from);
+                    var all = new System.Collections.Generic.List<string>();
+                    for (int i = from; i < lines.Length; i++) all.Add(lines[i]);
+                    if (!string.IsNullOrEmpty(observerLogPath) && File.Exists(observerLogPath))
+                    {
+                        var ol = File.ReadAllLines(observerLogPath, Encoding.UTF8);
+                        int ofrom = Math.Max(0, ol.Length - 15);
+                        for (int i = ofrom; i < ol.Length; i++) all.Add(ol[i]);
+                    }
+                    string snapshot = string.Join(Environment.NewLine, all.ToArray());
                     if (snapshot != lastLogSnapshot)
                     {
                         lastLogSnapshot = snapshot;
@@ -1353,6 +1365,7 @@ namespace CommentBotUI
             psi.CreateNoWindow = true;
             psi.UseShellExecute = false;
             proc = Process.Start(psi);
+            StartObserver(url);
 
             btnStart.Enabled = false;
             btnStop.Enabled = true;
@@ -1718,11 +1731,82 @@ namespace CommentBotUI
             }
         }
 
+
+        private void StopObserver()
+        {
+            try { if (observerProc != null && !observerProc.HasExited) observerProc.Kill(); } catch { }
+            observerProc = null;
+        }
+
+
+        private void SafeAppendObserver(string line)
+        {
+            try
+            {
+                lock (observerLock)
+                {
+                    if (!string.IsNullOrEmpty(observerLogPath))
+                        File.AppendAllText(observerLogPath, line + Environment.NewLine, new UTF8Encoding(false));
+                }
+            }
+            catch { }
+        }
+
+        private void SafeLog(string s)
+        {
+            try
+            {
+                if (InvokeRequired) BeginInvoke(new Action<string>(Log), new object[] { s });
+                else Log(s);
+            }
+            catch { }
+        }
+
+        private void StartObserver(string url)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(url)) return;
+                var m = System.Text.RegularExpressions.Regex.Match(url, @"https?://\S+");
+                if (m.Success) url = m.Value;
+                if (observerProc != null && !observerProc.HasExited) return;
+                observerLogPath = Path.Combine(ROOT, @"out\observer-ui.log");
+                try { File.Delete(observerLogPath); } catch { }
+                string nodeExe = (!nodeInSystemPath && !string.IsNullOrEmpty(detectedNodePath) && File.Exists(detectedNodePath))
+                    ? detectedNodePath : "node";
+                string args = "src\\observer.js --url \"" + url.Replace("\"", "") + "\" --interval 20 --stall 5";
+                ProcessStartInfo psi = new ProcessStartInfo(nodeExe, args);
+                psi.WorkingDirectory = ROOT;
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                psi.StandardErrorEncoding = Encoding.UTF8;
+                observerProc = new Process();
+                observerProc.StartInfo = psi;
+                observerProc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (!string.IsNullOrEmpty(e.Data)) SafeAppendObserver(e.Data);
+                };
+                observerProc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (!string.IsNullOrEmpty(e.Data)) SafeAppendObserver("[观察者] " + e.Data);
+                };
+                observerProc.Start();
+                observerProc.BeginOutputReadLine();
+                observerProc.BeginErrorReadLine();
+                Log("[观察者] 已启动（匿名、不登录）：每 20 秒看一次评论数，连续 5 次不涨会报警");
+            }
+            catch (Exception ex) { Log("[观察者] 启动失败：" + ex.Message); }
+        }
+
         private void OnStop(object sender, EventArgs e)
         {
             try { File.WriteAllText(Path.Combine(ROOT, @"out\os-stop.txt"), "stop"); } catch { }
             try { if (proc != null && !proc.HasExited) proc.Kill(); } catch { }
             proc = null;
+            StopObserver();
             Log("已停止");
             btnStart.Enabled = true;
             btnStop.Enabled = false;
