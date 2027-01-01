@@ -135,3 +135,16 @@
 **已完成**：校准 → 试发 3 条成功 → 再发 10 条并在发送中**最小化虚拟机窗口** → 用户手机确认评论数照涨。说明 Hyper-V 虚拟机里“后台跑”可行（客人会话不因宿主窗口失焦而冻结，不像快速用户切换那样被断开）。**待观察**：24–48 小时内这个号是否收到警告。
 
 顺带修的问题：`os-driver.ps1` 的日志路径改为相对脚本目录（`$PSScriptRoot\out`），否则在别的工作目录下会因为找不到 `out\` 而中断。
+
+## UIA 事件可信度测试（2027-01-01，虚拟机内 Edge + 本地测试页）
+
+测试页 `vm-share/uia-test.html`，只在本机记录事件，不接触小红书。
+
+| 动作 | 页面收到的事件 | isTrusted |
+|---|---|---|
+| `InvokePattern.Invoke()`（按钮） | mousedown、click | **true** |
+| `ValuePattern.SetValue()`（input） | mousedown、focus、click、focus、input | **true**（input 带值） |
+| contenteditable | 不支持 ValuePattern（"不支持的模式"）；SetFocus 可用（focus 事件 trusted） | true |
+
+结论：**UIA 触发的点击/输入在页面看来是可信事件**（isTrusted=true），并非"合成事件"。
+限制：小红书评论框是 contenteditable，UIA 的 ValuePattern 不支持写它；`SetFocus` 可以。

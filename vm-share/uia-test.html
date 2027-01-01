@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>UIA-TEST</title>
+<style>body{font-family:sans-serif;padding:20px}pre{background:#f5f5f5;padding:12px}</style>
+<h2>UIA 事件测试页</h2>
+<p>这个页面只记录事件，不联网（除了把结果 POST 回测试服务器）。</p>
+<button id="btn">UIA按钮</button>
+<p><label>UIA输入框 <input id="inp" placeholder="UIA输入框" aria-label="UIA输入框"></label></p>
+<div id="ce" contenteditable="true" aria-label="UIA可编辑区" style="border:1px solid #ccc;padding:8px;margin-top:8px;min-height:30px">可编辑区</div>
+<h3>事件日志</h3>
+<pre id="log">[]</pre>
+
+<script>
+const evts = [];
+function push(type, e, extra) {
+  evts.push({
+    t: Date.now(),
+    type,
+    trusted: e ? e.isTrusted : null,
+    inputType: e && e.inputType ? e.inputType : null,
+    data: e && e.data != null ? String(e.data).slice(0, 40) : null,
+    value: e && e.target && e.target.value != null ? String(e.target.value).slice(0, 40) : null,
+    ...(extra || {})
+  });
+  document.getElementById('log').textContent = JSON.stringify(evts, null, 1);
+  report();
+}
+let timer = null;
+function report() {
+  if (timer) return;
+  timer = setTimeout(() => {
+    timer = null;
+    fetch('http://172.21.144.1:8001/report', {
+      method: 'POST',
+      mode: 'no-cors',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(evts)
+    }).catch(() => {});
+  }, 400);
+}
+for (const id of ['btn', 'inp', 'ce']) {
+  const el = document.getElementById(id);
+  for (const type of ['click', 'mousedown', 'focus', 'input', 'beforeinput', 'keydown', 'paste']) {
+    el.addEventListener(type, (e) => push(type, e, { target: id }));
+  }
+}
+push('ready', null, { ua: navigator.userAgent.slice(0, 60) });
+</script>
