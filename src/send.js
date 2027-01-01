@@ -469,7 +469,9 @@ async function mountCommentBox(page) {
 
   console.log(`模式 ${MODE}，平台 ${PLATFORM}，共 ${texts.length} 条，均值 ${MEAN}s`);
   if (MODE === "send") await warmup(ctx, Number(arg("--idle-sec", 8)));
+  const stopFile = path.join(ROOT, "out", "os-stop.txt");
   for (let i = 0; i < texts.length; i++) {
+    if (fs.existsSync(stopFile)) { console.log(`发现停止文件，退出（已发 ${i} 条）`); break; }
     const t = texts[i];
     // 节奏：成簇（连发 3–6 条、簇间停 30–90 秒），没有簇就退回指数分布
     let wait;

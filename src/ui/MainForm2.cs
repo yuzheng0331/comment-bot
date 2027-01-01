@@ -1774,7 +1774,7 @@ namespace CommentBotUI
                 try { File.Delete(observerLogPath); } catch { }
                 string nodeExe = (!nodeInSystemPath && !string.IsNullOrEmpty(detectedNodePath) && File.Exists(detectedNodePath))
                     ? detectedNodePath : "node";
-                string args = "src\\observer.js --url \"" + url.Replace("\"", "") + "\" --interval 20 --stall 5";
+                string args = "src\\observer.js --url \"" + url.Replace("\"", "") + "\" --interval 20 --stall 2";
                 ProcessStartInfo psi = new ProcessStartInfo(nodeExe, args);
                 psi.WorkingDirectory = ROOT;
                 psi.UseShellExecute = false;
@@ -1796,7 +1796,7 @@ namespace CommentBotUI
                 observerProc.Start();
                 observerProc.BeginOutputReadLine();
                 observerProc.BeginErrorReadLine();
-                Log("[观察者] 已启动（匿名、不登录）：每 20 秒看一次评论数，连续 5 次不涨会报警");
+                Log("[观察者] 已启动（匿名、不登录）：每 20 秒看一次评论数，连续 2 次不涨就报警并停止发送");
             }
             catch (Exception ex) { Log("[观察者] 启动失败：" + ex.Message); }
         }

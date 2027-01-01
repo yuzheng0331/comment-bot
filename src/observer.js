@@ -9,7 +9,7 @@
  * 参数：
  *   --url        目标视频/笔记地址（必填）
  *   --interval   采样间隔（秒，默认 20）
- *   --stall      连续多少次不涨就报警（默认 5 → 20s*5=100s）
+ *   --stall      连续多少次不涨就报警并停止发送（默认 2）
  *   --once       只采一次就退出
  *   --profile    指定 profile 目录（默认用一次性临时目录，完全匿名、不碰发送号的登录态）
  *   --probe      额外查找一句评论文字是否可见（可重复）
@@ -20,6 +20,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { chromium } = require("playwright-core");
+
+const ROOT = path.resolve(__dirname, "..");
 
 const CHROME = (() => {
   const p = [
@@ -50,7 +52,7 @@ const URL_ = arg("--url");
 const URL_MATCH = String(URL_ || "").match(/https?:\/\/\S+/);
 const TARGET = URL_MATCH ? URL_MATCH[0] : URL_;
 const INTERVAL = Number(arg("--interval", 20)) * 1000;
-const STALL = Number(arg("--stall", 5));
+const STALL = Number(arg("--stall", 2));
 const ONCE = !!arg("--once");
 const PROFILE = arg("--profile");
 const PROBES = argAll("--probe");
@@ -96,6 +98,7 @@ async function readOnce(page) {
     await sleep(500);
 
     let last = null;
+    let first = null;
     let stall = 0;
     for (;;) {
       let info;
@@ -114,6 +117,7 @@ async function readOnce(page) {
       }
       if (last === null) {
         console.log(`[观察者] ${ts()} 起始评论数=${n}`);
+        first = n;
       } else {
         const d = n - last;
         if (d > 0) {
@@ -123,7 +127,16 @@ async function readOnce(page) {
           stall++;
           console.log(`[观察者] ${ts()} 评论数=${n} 变化=${d}（连续 ${stall} 次没涨）`);
           if (stall >= STALL) {
-            console.log(`[观察者] ${ts()} 【警告】评论数连续 ${stall} 次没有增加（约 ${stall * Math.round(INTERVAL/1000)} 秒）——可能账号被隔离/限流，或别人看不到刚发的评论`);
+            const total = n - first;
+            console.log(`[观察者] ${ts()} 【警告】评论数连续 ${stall} 次没有增加（约 ${stall * Math.round(INTERVAL/1000)} 秒）；起始 ${first} → 现在 ${n}，实际增长=${total >= 0 ? "+" + total : String(total)}——可能账号被隔离/限流，或别人看不到刚发的评论。已写停止文件，发送将终止`);
+            try {
+              const sf = path.join(ROOT, "out", "os-stop.txt");
+              fs.mkdirSync(path.dirname(sf), { recursive: true });
+              fs.writeFileSync(sf, "observer-stall");
+            } catch (e) {
+              console.log(`[观察者] 写停止文件失败：${e.message}`);
+            }
+            break;
           }
         }
       }

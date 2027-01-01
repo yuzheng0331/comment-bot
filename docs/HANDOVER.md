@@ -302,7 +302,7 @@ comment-bot/
 
 - 新增 `src/observer.js`：用一次性匿名 profile 启 headless Chrome（**不登录**），打开链接，每 `--interval 20` 秒读一次评论数。
   - 抖音选择器 `[data-e2e='feed-comment-icon']`；小红书 `.total`（"共 N 条评论"）。
-  - 连续 `--stall 5` 次不涨打印【警告】；`--probe` 可查某句评论是否可见。
+  - 连续 `--stall 2` 次不涨打印【警告】（含实际增长数）并写 `out\os-stop.txt` 让发送终止；`--probe` 可查某句评论是否可见。
 - 界面（`MainForm2.cs`）：点「开始」时若「目标链接」非空 → 自动 `node src\observer.js --url <链接> --interval 20 --stall 5`；
   输出写 `out\observer-ui.log`，`TailLog()` 把它和 `launcher.log` 合并显示；停止/发送结束自动 Kill。
 - 实测：匿名 headless 读抖音 `v.douyin.com/bgCdpu2Ncr8` → `起始评论数=213`（2027-01-01）。
