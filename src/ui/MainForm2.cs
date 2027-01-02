@@ -1332,6 +1332,38 @@ namespace CommentBotUI
             lastLogSnapshot = null;
             try { File.Delete(logPath); } catch { }
 
+
+            if (platform == "xhs")
+            {
+                string st = XhsLoginState(profile);
+                if (st == "NO_WINDOW")
+                {
+                    try
+                    {
+                        Process.Start(ChromeExe(), "--user-data-dir=\"" + Path.Combine(ROOT, profile) + "\" --no-first-run --no-default-browser-check --new-window " + (string.IsNullOrEmpty(url) ? "https://www.xiaohongshu.com/" : url));
+                        Log("小红书账号 window 打开中…");
+                    }
+                    catch { }
+                    System.Threading.Thread.Sleep(7000);
+                    st = XhsLoginState(profile);
+                }
+                if (st != "LOGGED_IN")
+                {
+                    Log("小红书账号未登录：请在窗口里扫码登录，登录完成后点「确定」，程序自动继续");
+                    MessageBox.Show(this, "小红书还没登录～\r\n请在打开的窗口里扫码登录（登录完成后点「确定」，程序会自动继续）。", "小红书登录", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    bool ok = false;
+                    for (int i = 0; i < 200 && !ok; i++)
+                    {
+                        st = XhsLoginState(profile);
+                        if (st == "LOGGED_IN") ok = true;
+                        else if (st == "NO_WINDOW") { Log("找不到小红书窗口，取消启动"); break; }
+                        else System.Threading.Thread.Sleep(3000);
+                    }
+                    if (!ok) { Log("小红书登录等待超时，取消启动"); return; }
+                    Log("小红书已登录，继续启动");
+                }
+            }
+
             string inner;
             if (front)
             {
@@ -1521,7 +1553,8 @@ namespace CommentBotUI
                 // 一次要太多豆包会拒答（实测 250 条 → "不能批量编造评论"）。分批问：每轮 70 条。
                 int chunk = 70;
                 int maxRounds = (target + chunk - 1) / chunk + 3;
-                for (int round = 1; round <= maxRounds && collected.Count < target; round++)
+                int round = 1;
+                while (round <= maxRounds && collected.Count < target)
                 {
                     File.WriteAllText(promptPath, BuildDoubaoPrompt(url, chunk), new UTF8Encoding(false));
                     string outTxt = Path.Combine(ROOT, "out", "doubao-auto-" + round + ".txt");
@@ -1543,9 +1576,12 @@ namespace CommentBotUI
                         {
                             doubaoNeedLogin = true;
                             OpenDoubaoWindow();
-                            Log("豆包未登录。请在刚打开的豆包窗口（profile-doubao）里扫码登录，然后再点一次「豆包写文案」");
-                            MessageBox.Show(this, "豆包还没登录～\r\n请在刚打开的豆包窗口（profile-doubao）里扫码登录：页面右上角有「登录」按钮。然后再点一次「豆包写文案」。\r\n（只需登一次；登录态存在 profile-doubao 目录里。不要用别的浏览器登录）", "豆包写文案", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            return false;
+                            Log("豆包未登录：请在豆包窗口（profile-doubao）里扫码登录，登录完成后点「确定」，程序自动继续");
+                            MessageBox.Show(this, "豆包还没登录～\r\n请在豆包窗口（profile-doubao）里扫码登录（页面右上角的「登录」按钮）。\r\n登录完成后点「确定」，程序会自动继续，不用重新点「豆包写文案」。", "豆包登录", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            bool loggedInNow = WaitDoubaoLogin(600000);
+                            if (!loggedInNow) { Log("等待豆包登录超时，稍后再试"); return false; }
+                            Log("豆包已登录，继续本轮");
+                            continue;
                         }
                     }
                     if (!File.Exists(outTxt)) { Log("第 " + round + " 轮豆包没产出（看 out\\doubao-auto.log）"); continue; }
@@ -1568,6 +1604,7 @@ namespace CommentBotUI
                     }
                     foreach (var l in roundLines) if (seen.Add(l)) collected.Add(l);
                     Log("第 " + round + " 轮后累计 " + collected.Count + "/" + target + " 条");
+                    round++;
                 }
 
                 if (collected.Count == 0) { Log("豆包产出太少，转手工粘贴。"); return false; }
@@ -1655,82 +1692,63 @@ namespace CommentBotUI
             if (TryDoubaoAuto(url, dTarget)) return;
             if (doubaoNeedLogin) { doubaoNeedLogin = false; return; }
 
-            try { Clipboard.SetText(prompt); } catch { }
-            OpenDoubaoWindow();
-
-            using (Form f = new Form())
-            {
-                f.Text = "豆包写文案";
-                f.ClientSize = new Size(704, 502);
-                f.AutoScaleMode = AutoScaleMode.None;
-                f.StartPosition = FormStartPosition.CenterParent;
-                f.BackColor = BgWindow; f.ForeColor = TextPrimary; f.Font = fontBase;
-                f.FormBorderStyle = FormBorderStyle.FixedDialog;
-                f.MaximizeBox = false;
-                f.MinimizeBox = false;
-                f.HandleCreated += delegate { ApplyDarkTitleBar(f.Handle); };
-                f.Paint += delegate(object s, PaintEventArgs pe)
-                {
-                    Rectangle r = new Rectangle(0, 0, f.ClientSize.Width, Math.Max(3, S(3)));
-                    using (LinearGradientBrush br = new LinearGradientBrush(r, AccentPink, AccentCyan, 0f))
-                    {
-                        pe.Graphics.FillRectangle(br, r);
-                    }
-                };
-
-                Label lbl = new Label();
-                lbl.Text = "提示词已复制到剪贴板，豆包已在专用窗口（profile-doubao）打开。如果显示未登录，请扫码登录。\r\n粘进去 → 发送 → 把豆包的回答整段复制 → 粘到下面，点「生成文案」。";
-                lbl.AutoSize = false; lbl.Size = new Size(668, 44); lbl.Location = new Point(18, 14);
-                lbl.ForeColor = TextSecondary;
-
-                TextBox box = new TextBox();
-                box.Multiline = true; box.ScrollBars = ScrollBars.Vertical;
-                box.Location = new Point(18, 64); box.Size = new Size(668, 372);
-                box.BackColor = BgCardTop; box.ForeColor = TextPrimary; box.BorderStyle = BorderStyle.FixedSingle;
-                box.Font = fontMono;
-                box.HandleCreated += delegate { ApplyDarkScrollbar(box.Handle); };
-
-                NeonButton ok = new NeonButton();
-                ok.Text = "生成文案"; ok.Font = fontButtonBold; ok.Style = NeonButtonStyle.PrimaryNeon;
-                ok.Location = new Point(494, 450); ok.Size = new Size(112, 36);
-                NeonButton cancel = new NeonButton();
-                cancel.Text = "取 消"; cancel.Font = fontButton; cancel.Style = NeonButtonStyle.GhostViolet;
-                cancel.Location = new Point(614, 450); cancel.Size = new Size(72, 36);
-
-                f.Controls.AddRange(new Control[] { lbl, box, ok, cancel });
-                ok.Click += delegate
-                {
-                    string raw = box.Text ?? "";
-                    var lines = raw.Replace("\r", "").Split('\n');
-                    var keep = new List<string>();
-                    foreach (var l0 in lines)
-                    {
-                        string l = (l0 ?? "").Trim();
-                        if (l.Length == 0) continue;
-                        l = System.Text.RegularExpressions.Regex.Replace(l, @"^\s*\d+[.、)\]]\s*", "").Trim();
-                        if (l.Length == 0) continue;
-                        keep.Add(l);
-                    }
-                    var seen = new HashSet<string>();
-                    var uniq = new List<string>();
-                    foreach (var k in keep) if (seen.Add(k)) uniq.Add(k);
-                    if (uniq.Count == 0) { Log("豆包返回里没有可用行"); return; }
-
-                    Directory.CreateDirectory(Path.Combine(ROOT, "out"));
-                    string path = Path.Combine(ROOT, "out", "doubao-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".jsonl");
-                    var sb = new StringBuilder();
-                    foreach (var u in uniq) sb.AppendLine("{\"text\":\"" + JsonEscape(u) + "\"}");
-                    File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
-                    tbFile.Text = path;
-                    Log("文案已生成：" + uniq.Count + " 条 → " + path);
-                    f.Close();
-                };
-                cancel.Click += delegate { f.Close(); };
-                ScaleDialogForm(f, 704, 502);
-                f.ShowDialog(this);
-            }
+            Log("豆包写文案失败：没有拿到可用文案，请稍后重试「豆包写文案」");
         }
 
+
+
+        private bool WaitDoubaoLogin(int timeoutMs)
+        {
+            int waited = 0;
+            while (waited < timeoutMs)
+            {
+                try
+                {
+                    string nodeExe = (!nodeInSystemPath && !string.IsNullOrEmpty(detectedNodePath) && File.Exists(detectedNodePath)) ? detectedNodePath : "node";
+                    ProcessStartInfo psi = new ProcessStartInfo(nodeExe, "src\\doubao-login-state.js");
+                    psi.WorkingDirectory = ROOT;
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    psi.RedirectStandardOutput = true;
+                    psi.RedirectStandardError = true;
+                    psi.StandardOutputEncoding = Encoding.UTF8;
+                    using (Process p = Process.Start(psi))
+                    {
+                        string so = p.StandardOutput.ReadToEnd();
+                        p.WaitForExit(15000);
+                        if (so.Contains("LOGGED_IN") && !so.Contains("NOT_LOGGED_IN")) return true;
+                    }
+                }
+                catch { }
+                System.Threading.Thread.Sleep(3000);
+                waited += 3000;
+            }
+            return false;
+        }
+
+        private string XhsLoginState(string profile)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File \"" + ROOT + "\\src\\xhs-login-state.ps1\" -ProfileDir " + profile);
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                using (Process p = Process.Start(psi))
+                {
+                    string so = p.StandardOutput.ReadToEnd();
+                    p.WaitForExit(30000);
+                    so = (so ?? "").Trim();
+                    if (so.Contains("NOT_LOGGED_IN")) return "NOT_LOGGED_IN";
+                    if (so.Contains("LOGGED_IN")) return "LOGGED_IN";
+                    if (so.Contains("NO_WINDOW")) return "NO_WINDOW";
+                    return "ERROR";
+                }
+            }
+            catch { return "ERROR"; }
+        }
 
         private void StopObserver()
         {

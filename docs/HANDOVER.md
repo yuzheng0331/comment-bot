@@ -307,3 +307,12 @@ comment-bot/
   输出写 `out\observer-ui.log`，`TailLog()` 把它和 `launcher.log` 合并显示；停止/发送结束自动 Kill。
 - 实测：匿名 headless 读抖音 `v.douyin.com/bgCdpu2Ncr8` → `起始评论数=213`（2027-01-01）。
 - 注意：观察者是"不登录"的视角——与发送号自己看到的计数不同；计数不涨就是"别人看不到"的真实信号。
+
+## 14. 登录断点 + 自动续跑（2027-01-02 夜）
+
+- **豆包未登录**：`TryDoubaoAuto` 不再弹一次就 return，而是 `continue` **同一轮**（round 不递增）：
+  弹提示 → `WaitDoubaoLogin` 每 3s 跑 `node src\doubao-login-state.js`（连 CDP 9333 读页面文本，是否含“登录”）→ 登录后自动继续，最长 10 分钟。
+- **小红书未登录**：`OnStart` 里先跑 `src\xhs-login-state.ps1 -ProfileDir <profile>`（UIA：找窗口 + 是否还有「登录」按钮）；
+  返回 NO_WINDOW 时先用该 profile 打开窗口（目标链接或首页）再查；NOT_LOGGED_IN 则弹提示 + 每 3s 轮询直到 LOGGED_IN（最长 10 分钟）。
+- **手工粘贴对话框已删**：写文案只能由豆包生成（用户要求）。`TryDoubaoAuto` 失败只打日志。
+- 实测：`xhs-login-state.ps1` 在没开窗口时返回 `NO_WINDOW`；UI 编译通过并启动。
